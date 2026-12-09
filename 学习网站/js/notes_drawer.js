@@ -252,6 +252,87 @@
   var fileInputEl = null;
   var saveTimer = null;
   var initialized = false;
+  var activeCodeEditor = null;
+
+  function destroyActiveCodeEditor() {
+    if (activeCodeEditor && typeof activeCodeEditor.destroy === 'function') {
+      try { activeCodeEditor.destroy(); } catch (e) {}
+    }
+    activeCodeEditor = null;
+  }
+
+  function scheduleBlockBlur(bid) {
+    setTimeout(function () {
+      if (!rootEl) return;
+      var active = document.activeElement;
+      if (active && active.closest && active.closest('#dn-slash-menu')) return;
+      if (active && active.closest && active.closest('[data-blk-id="' + bid + '"]')) return;
+      if (active && active.getAttribute && active.getAttribute('data-blk-input') === bid) return;
+      if (state.focusedBlockId === bid) {
+        state.focusedBlockId = null;
+        closeSlashMenu();
+        renderCanvas();
+      }
+    }, 120);
+  }
+
+  function handleSourceTab(ta, isShift) {
+    var val = ta.value;
+    var s = ta.selectionStart || 0;
+    var e = ta.selectionEnd || 0;
+    var INDENT = '    ';
+    var firstStart = s > 0 ? val.lastIndexOf('\n', s - 1) + 1 : 0;
+    var effectiveEnd = (e > s && val.charAt(e - 1) === '\n') ? e - 1 : e;
+    var nlAfter = val.indexOf('\n', effectiveEnd);
+    var lastEnd = nlAfter === -1 ? val.length : nlAfter;
+
+    if (!isShift) {
+      if (s === e) {
+        ta.value = val.slice(0, s) + INDENT + val.slice(e);
+        ta.selectionStart = ta.selectionEnd = s + 4;
+        return true;
+      }
+      var selected = val.slice(s, e);
+      var isFullSingleLine = (s === firstStart && (e === lastEnd || val.charAt(e - 1) === '\n'));
+      if (selected.indexOf('\n') === -1 && !isFullSingleLine) {
+        ta.value = val.slice(0, s) + INDENT + val.slice(e);
+        ta.selectionStart = ta.selectionEnd = s + 4;
+        return true;
+      }
+      var block = val.slice(firstStart, lastEnd);
+      var lines = block.split('\n');
+      var indented = lines.map(function (ln) { return INDENT + ln; }).join('\n');
+      ta.value = val.slice(0, firstStart) + indented + val.slice(lastEnd);
+      ta.selectionStart = s > firstStart ? s + 4 : firstStart;
+      ta.selectionEnd = e + lines.length * 4;
+      return true;
+    }
+
+    var outBlock = val.slice(firstStart, lastEnd);
+    var outLines = outBlock.split('\n');
+    var offsetCursor = firstStart;
+    var deltaStart = 0;
+    var deltaEnd = 0;
+    var totalRemoved = 0;
+    var newLines = [];
+    for (var i = 0; i < outLines.length; i++) {
+      var ln = outLines[i];
+      var m = ln.match(/^(?: {1,4}|\t)/);
+      var rem = m ? m[0].length : 0;
+      newLines.push(ln.slice(rem));
+      if (s >= offsetCursor) deltaStart += Math.min(rem, Math.max(0, s - offsetCursor));
+      if (e >= offsetCursor) deltaEnd += Math.min(rem, Math.max(0, e - offsetCursor));
+      totalRemoved += rem;
+      offsetCursor += ln.length + 1;
+    }
+    if (totalRemoved === 0) return false;
+    ta.value = val.slice(0, firstStart) + newLines.join('\n') + val.slice(lastEnd);
+    var nextStart = Math.max(firstStart, s - deltaStart);
+    var nextEnd = Math.max(nextStart, e - deltaEnd);
+    ta.selectionStart = nextStart;
+    ta.selectionEnd = nextEnd;
+    return true;
+  }
 
   function escapeHtml(s) {
     return global.DSRenderer ? global.DSRenderer.escapeHtml(s) : String(s || '');
@@ -890,9 +971,15 @@
     var ta = rootEl.querySelector('[data-blk-input="' + id + '"]');
     if (ta) {
       ta.focus();
-      autoResizeTextarea(ta);
       var pos = caretPos === 'end' ? ta.value.length : (typeof caretPos === 'number' ? Math.max(0, Math.min(ta.value.length, caretPos)) : ta.value.length);
       try { ta.setSelectionRange(pos, pos); } catch (e) {}
+      if (ta.classList && ta.classList.contains('vs-editor-ta')) {
+        if (activeCodeEditor && activeCodeEditor.textarea === ta) {
+          activeCodeEditor.sync();
+        }
+      } else {
+        autoResizeTextarea(ta);
+      }
       return;
     }
     var capInput = rootEl.querySelector('[data-img-caption="' + id + '"]');
@@ -1247,6 +1334,7 @@
     if (!rootEl) return;
     var host = rootEl.querySelector('#dn-canvas');
     if (!host) return;
+    destroyActiveCodeEditor();
 
     // 同步顶部模式按钮高亮
     rootEl.querySelectorAll('[data-dn-editor-mode]').forEach(function (b) {
@@ -1257,7 +1345,7 @@
       var md = serializeBlocksToMarkdown(state.blocks);
       host.innerHTML =
         '<div class="dn-source-wrap">' +
-          '<textarea id="dn-source-textarea" class="dn-source-textarea" spellcheck="false" placeholder="在此粘贴或编辑原始 Markdown 源码，切回「✨ Notion 块编辑」自动解析为块…"></textarea>' +
+          '<textarea id="dn-source-textarea" class="dn-source-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="在此粘贴或编辑原始 Markdown 源码，切回「✨ Notion 块编辑」自动解析为块…"></textarea>' +
         '</div>';
       var srcTa = host.querySelector('#dn-source-textarea');
       srcTa.value = md;
@@ -1266,12 +1354,13 @@
         persistCurrentMarkdown(srcTa.value);
       });
       srcTa.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Tab') {
+        if (ev.isComposing || ev.keyCode === 229) return;
+        if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
           ev.preventDefault();
-          var s = srcTa.selectionStart, e = srcTa.selectionEnd;
-          srcTa.value = srcTa.value.slice(0, s) + '    ' + srcTa.value.slice(e);
-          srcTa.selectionStart = srcTa.selectionEnd = s + 4;
-          srcTa.dispatchEvent(new Event('input'));
+          if (handleSourceTab(srcTa, ev.shiftKey)) {
+            state.blocks = parseMarkdownToBlocks(srcTa.value);
+            persistCurrentMarkdown(srcTa.value);
+          }
         }
       });
       updateStatsDisplay(md);
@@ -1322,10 +1411,33 @@
             '</figcaption>' +
           '</figure>';
       } else if (b.type === 'code') {
+        var codeLang = b.lang || 'cpp';
         var langOpts = ['cpp', 'c', 'python', 'bash', 'text'].map(function (l) {
-          return '<option value="' + l + '"' + ((b.lang || 'cpp') === l ? ' selected' : '') + '>' + l + '</option>';
+          return '<option value="' + l + '"' + (codeLang === l ? ' selected' : '') + '>' + l + '</option>';
         }).join('');
-        var hlHtml = global.DSRenderer ? global.DSRenderer.highlightCode(b.text || '// 点击编辑代码…', b.lang || 'cpp') : escapeHtml(b.text);
+        var codeBodyHtml = '';
+        if (isFocused) {
+          if (global.DSCodeEditor && typeof global.DSCodeEditor.renderMarkup === 'function') {
+            codeBodyHtml = global.DSCodeEditor.renderMarkup({
+              wrapClass: 'dn-blk-code-editor',
+              textareaClass: 'dn-blk-input dn-blk-code-ta',
+              textareaAttrs: 'data-blk-input="' + b.id + '"',
+              value: b.text || '',
+              placeholder: getPlaceholder('code'),
+              lang: codeLang,
+              showGutter: true,
+              autoResize: true,
+              ariaLabel: '笔记代码块'
+            });
+          } else {
+            codeBodyHtml = '<textarea class="dn-blk-input dn-blk-code-ta" data-blk-input="' + b.id + '" spellcheck="false" placeholder="' + escapeHtml(getPlaceholder('code')) + '">' + escapeHtml(b.text) + '</textarea>';
+          }
+        } else {
+          var preInner = b.text
+            ? (global.DSRenderer ? global.DSRenderer.highlightCode(b.text, codeLang) : escapeHtml(b.text))
+            : '<span class="dn-blk-ph">' + escapeHtml(getPlaceholder('code')) + '</span>';
+          codeBodyHtml = '<pre class="dn-blk-code-pre" data-blk-focus="' + b.id + '"><code>' + preInner + '</code></pre>';
+        }
         innerHtml =
           '<div class="dn-blk-code">' +
             '<div class="dn-blk-code-head">' +
@@ -1335,9 +1447,7 @@
                 '<button type="button" class="md-copy-btn" data-blk-copy="' + b.id + '">📋 复制</button>' +
               '</div>' +
             '</div>' +
-            (isFocused
-              ? '<textarea class="dn-blk-input dn-blk-code-ta" data-blk-input="' + b.id + '" spellcheck="false" placeholder="' + escapeHtml(getPlaceholder('code')) + '">' + escapeHtml(b.text) + '</textarea>'
-              : '<pre class="dn-blk-code-pre" data-blk-focus="' + b.id + '"><code>' + hlHtml + '</code></pre>') +
+            codeBodyHtml +
           '</div>';
       } else {
         var prefix = '';
@@ -1481,16 +1591,63 @@
 
     // 代码块语言切换 & 复制
     host.querySelectorAll('[data-code-lang]').forEach(function (sel) {
+      var bid = sel.getAttribute('data-code-lang');
       sel.addEventListener('change', function () {
-        var bid = sel.getAttribute('data-code-lang');
         var idx = findBlockIndex(bid);
         if (idx !== -1) {
           state.blocks[idx].lang = sel.value;
           persistFromBlocks();
-          renderCanvas();
+          var row = host.querySelector('[data-blk-id="' + bid + '"]');
+          if (state.focusedBlockId === bid && activeCodeEditor && row && row.contains(activeCodeEditor.textarea)) {
+            activeCodeEditor.setLang(sel.value);
+          } else {
+            renderCanvas();
+          }
+        }
+      });
+      sel.addEventListener('blur', function () {
+        if (state.focusedBlockId === bid) {
+          scheduleBlockBlur(bid);
         }
       });
     });
+
+    // 挂载聚焦代码块的 DSCodeEditor 实例
+    if (global.DSCodeEditor && typeof global.DSCodeEditor.attach === 'function') {
+      host.querySelectorAll('.dn-blk-code .vs-editor').forEach(function (editorRoot) {
+        var ta = editorRoot.querySelector('[data-blk-input]');
+        if (!ta) return;
+        var bid = ta.getAttribute('data-blk-input');
+        var idx = findBlockIndex(bid);
+        if (idx === -1) return;
+        var blk = state.blocks[idx];
+        activeCodeEditor = global.DSCodeEditor.attach(editorRoot, {
+          value: blk.text || '',
+          lang: blk.lang || 'cpp',
+          autoResize: true,
+          minHeight: 92,
+          onInput: function (val) {
+            var curIdx = findBlockIndex(bid);
+            if (curIdx === -1) return;
+            state.blocks[curIdx].text = val;
+            persistFromBlocks();
+          },
+          onKeyDown: function (ev, editorTa) {
+            if (ev.key === 'Enter' && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
+              ev.preventDefault();
+              insertBlockAfter(bid, 'paragraph', '');
+              return true;
+            }
+            if (ev.key === 'Backspace' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !editorTa.value && state.blocks.length > 1) {
+              ev.preventDefault();
+              deleteBlock(bid);
+              return true;
+            }
+            return false;
+          }
+        });
+      });
+    }
     host.querySelectorAll('[data-blk-copy]').forEach(function (btn) {
       btn.addEventListener('click', function (ev) {
         ev.stopPropagation();
@@ -1649,6 +1806,15 @@
     // 当前聚焦块的 textarea 输入与实时 Markdown 快捷键触发
     host.querySelectorAll('[data-blk-input]').forEach(function (ta) {
       var bid = ta.getAttribute('data-blk-input');
+      var initIdx = findBlockIndex(bid);
+      var initBlk = initIdx !== -1 ? state.blocks[initIdx] : null;
+      if (initBlk && initBlk.type === 'code' && ta.classList && ta.classList.contains('vs-editor-ta')) {
+        ta.addEventListener('blur', function () {
+          scheduleBlockBlur(bid);
+        });
+        return;
+      }
+
       autoResizeTextarea(ta);
 
       ta.addEventListener('input', function () {
@@ -1811,17 +1977,7 @@
       });
 
       ta.addEventListener('blur', function () {
-        setTimeout(function () {
-          if (!rootEl) return;
-          var active = document.activeElement;
-          if (active && active.closest && active.closest('#dn-slash-menu')) return;
-          if (active && active.getAttribute && active.getAttribute('data-blk-input') === bid) return;
-          if (state.focusedBlockId === bid) {
-            state.focusedBlockId = null;
-            closeSlashMenu();
-            renderCanvas();
-          }
-        }, 120);
+        scheduleBlockBlur(bid);
       });
     });
   }
@@ -2236,6 +2392,7 @@
 
   function close() {
     if (!state.open) return;
+    destroyActiveCodeEditor();
     closeLightbox();
     closeSlashMenu();
     closeBlockMenu();

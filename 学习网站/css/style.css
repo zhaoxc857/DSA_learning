@@ -47,13 +47,37 @@
   --purple-bg: #f5f3ff;
   --purple-border: #c4b5fd;
 
-  /* 代码块深色终端区 */
-  --code-bg: #0f172a;
-  --code-header: #1e293b;
-  --code-text: #e2e8f0;
-  --code-line-num: #64748b;
-  --code-active-bg: rgba(37, 99, 235, 0.30);
-  --code-active-border: #38bdf8;
+  /* VS Code Visual Studio Dark 风格对齐 */
+  --vs-bg: #1E1E1E;
+  --vs-fg: #D4D4D4;
+  --vs-chrome: #252526;
+  --vs-border: #303031;
+  --vs-accent: #007ACC;
+  --vs-gutter-fg: #858585;
+  --vs-gutter-active: #C6C6C6;
+  --vs-active-line: rgba(255, 255, 255, 0.045);
+  --vs-selection: #264F78;
+  --vs-caret: #AEAFAD;
+  --vs-font-mono: Consolas, "Courier New", monospace;
+  --vs-editor-font-size: 18px;
+  --vs-editor-line-height: 1.5;
+
+  --hl-kw: #569CD6;
+  --hl-type: #569CD6;
+  --hl-pre: #569CD6;
+  --hl-str: #CE9178;
+  --hl-num: #B5CEA8;
+  --hl-cmt: #6A9955;
+  --hl-fn: #D4D4D4;
+  --hl-err: #F44747;
+
+  /* 代码块深色终端区（映射至 VS Code Visual Studio Dark） */
+  --code-bg: var(--vs-bg);
+  --code-header: var(--vs-chrome);
+  --code-text: var(--vs-fg);
+  --code-line-num: var(--vs-gutter-fg);
+  --code-active-bg: rgba(38, 79, 120, 0.55);
+  --code-active-border: var(--vs-accent);
   --inline-code-bg: #eef2ff;
   --inline-code-text: #1e40af;
 
@@ -67,7 +91,7 @@
 
   /* 字体栈（零外网依赖） */
   --font-sans: "PingFang SC", "Microsoft YaHei", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
-  --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace;
+  --font-mono: var(--vs-font-mono);
   --header-h: 62px;
 }
 
@@ -112,9 +136,12 @@
   --purple-bg: rgba(139, 92, 246, 0.16);
   --purple-border: rgba(167, 139, 250, 0.4);
 
-  --code-bg: #080d1a;
-  --code-header: #111b31;
-  --code-text: #e2e8f0;
+  --code-bg: var(--vs-bg);
+  --code-header: var(--vs-chrome);
+  --code-text: var(--vs-fg);
+  --code-line-num: var(--vs-gutter-fg);
+  --code-active-bg: rgba(38, 79, 120, 0.55);
+  --code-active-border: var(--vs-accent);
   --inline-code-bg: rgba(96, 165, 250, 0.15);
   --inline-code-text: #93c5fd;
 
@@ -1345,13 +1372,13 @@ button {
   background: var(--bg-soft);
 }
 
-/* 代码块与 C++ 语法高亮 */
+/* 代码块与 C++ 语法高亮（VS Code Visual Studio Dark） */
 .md-code-block {
   margin: 1em 0 1.2em;
   border-radius: 12px;
   overflow: hidden;
-  background: var(--code-bg);
-  border: 1px solid #1e293b;
+  background: var(--vs-bg);
+  border: 1px solid var(--vs-border);
   box-shadow: var(--shadow-sm);
 }
 
@@ -1360,11 +1387,11 @@ button {
   align-items: center;
   justify-content: space-between;
   padding: 7px 14px;
-  background: var(--code-header);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  font-family: var(--font-mono);
+  background: var(--vs-chrome);
+  border-bottom: 1px solid var(--vs-border);
+  font-family: var(--vs-font-mono);
   font-size: 11.5px;
-  color: #94a3b8;
+  color: var(--vs-gutter-active);
 }
 
 .md-code-lang {
@@ -1378,15 +1405,15 @@ button {
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
-  color: #cbd5e1;
+  color: var(--vs-fg);
   font-size: 11.5px;
   font-family: var(--font-sans);
   font-weight: 600;
   transition: all 0.14s ease;
 }
 .md-copy-btn:hover {
-  background: rgba(59, 130, 246, 0.3);
-  border-color: #60a5fa;
+  background: var(--vs-accent);
+  border-color: var(--vs-accent);
   color: #fff;
 }
 
@@ -1394,10 +1421,11 @@ button {
   margin: 0;
   padding: 14px 16px;
   overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: 13.2px;
-  line-height: 1.62;
-  color: var(--code-text);
+  font-family: var(--vs-font-mono);
+  font-size: 15.5px;
+  line-height: 1.55;
+  tab-size: 4;
+  color: var(--vs-fg);
   background: transparent;
 }
 
@@ -1406,16 +1434,18 @@ button {
   background: transparent;
   color: inherit;
   font-size: inherit;
+  font-family: inherit;
 }
 
-/* 离线 C++ 语法高亮配色（高对比护眼） */
-.hl-kw   { color: #c084fc; font-weight: 600; }
-.hl-type { color: #38bdf8; }
-.hl-str  { color: #86efac; }
-.hl-num  { color: #fbbf24; }
-.hl-cmt  { color: #64748b; font-style: italic; }
-.hl-pre  { color: #f472b6; font-weight: 600; }
-.hl-fn   { color: #60a5fa; }
+/* 离线 C++ 语法高亮配色（VS Code Visual Studio Dark） */
+.hl-kw   { color: var(--hl-kw); }
+.hl-type { color: var(--hl-type); }
+.hl-str  { color: var(--hl-str); }
+.hl-num  { color: var(--hl-num); }
+.hl-cmt  { color: var(--hl-cmt); font-style: normal; }
+.hl-pre  { color: var(--hl-pre); }
+.hl-fn   { color: var(--hl-fn); }
+.hl-err  { color: var(--hl-err); }
 
 /* 美化 <details> 折叠互动卡 */
 .ds-details {
@@ -1720,24 +1750,24 @@ button {
 
 .code-editor-wrap {
   display: flex;
-  background: var(--code-bg);
-  height: 540px;
+  background: var(--vs-bg);
+  height: 560px;
   position: relative;
 }
 
 .code-gutter {
-  width: 50px;
-  padding: 14px 8px 14px 4px;
-  background: var(--code-header);
-  color: var(--code-line-num);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.6;
+  width: 58px;
+  padding: 14px 10px 14px 4px;
+  background: var(--vs-bg);
+  color: var(--vs-gutter-fg);
+  font-family: var(--vs-font-mono);
+  font-size: var(--vs-editor-font-size);
+  line-height: var(--vs-editor-line-height);
   text-align: right;
   user-select: none;
   overflow: hidden;
   flex-shrink: 0;
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid var(--vs-border);
 }
 
 .code-textarea {
@@ -1749,30 +1779,231 @@ button {
   outline: none;
   resize: none;
   background: transparent;
-  color: var(--code-text);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.6;
+  color: var(--vs-fg);
+  font-family: var(--vs-font-mono);
+  font-size: var(--vs-editor-font-size);
+  line-height: var(--vs-editor-line-height);
+  letter-spacing: 0;
   tab-size: 4;
   white-space: pre;
   overflow: auto;
 }
 
+/* ==========================================================================
+   VS Code 对齐高亮编辑器核心样式（DSCodeEditor）
+   ========================================================================== */
+.vs-editor {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  background: var(--vs-bg);
+  color: var(--vs-fg);
+  overflow: hidden;
+}
+
+.vs-editor.code-editor-wrap {
+  height: 560px;
+}
+
+.vs-editor.oj-editor-wrap {
+  height: 480px;
+}
+
+.vs-editor.is-autoresize {
+  height: auto;
+  min-height: 92px;
+}
+
+.vs-editor-gutter {
+  min-width: 58px;
+  padding: 0;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--vs-bg);
+  color: var(--vs-gutter-fg);
+  border-right: 1px solid var(--vs-border);
+  text-align: right;
+  user-select: none;
+  cursor: default;
+}
+
+.vs-gutter-inner {
+  padding: 14px 10px 14px 4px;
+  font-family: var(--vs-font-mono);
+  font-size: var(--vs-editor-font-size);
+  line-height: var(--vs-editor-line-height);
+  letter-spacing: 0;
+  tab-size: 4;
+  will-change: transform;
+  box-sizing: border-box;
+}
+
+.vs-gutter-line {
+  display: block;
+}
+
+.vs-gutter-line.is-active {
+  color: var(--vs-gutter-active);
+  font-weight: 600;
+}
+
+.vs-editor-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--vs-bg);
+}
+
+.vs-active-line-bg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--vs-active-line);
+  border-top: 1px solid rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.vs-editor-pre,
+.vs-editor-code,
+.vs-editor-ta,
+.code-textarea.vs-editor-ta {
+  font-family: var(--vs-font-mono);
+  font-size: var(--vs-editor-font-size);
+  line-height: var(--vs-editor-line-height);
+  letter-spacing: 0;
+  tab-size: 4;
+}
+
+.vs-editor-pre,
+.vs-editor-ta,
+.code-textarea.vs-editor-ta {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  border: 0;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  box-sizing: border-box;
+}
+
+.vs-editor-pre {
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+  color: var(--vs-fg);
+  background: transparent;
+}
+
+.vs-editor-code {
+  display: inline-block;
+  min-width: 100%;
+  margin: 0;
+  padding: 0 32px 32px 0;
+  box-sizing: border-box;
+  background: transparent;
+  color: inherit;
+}
+
+.vs-editor-ta,
+.code-textarea.vs-editor-ta {
+  z-index: 2;
+  resize: none;
+  outline: none;
+  overflow: auto;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--vs-caret);
+}
+
+.vs-editor-ta::selection,
+.code-textarea.vs-editor-ta::selection {
+  background: rgba(38, 79, 120, 0.55);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.vs-editor-ta::placeholder,
+.code-textarea.vs-editor-ta::placeholder {
+  color: var(--vs-gutter-fg);
+  -webkit-text-fill-color: var(--vs-gutter-fg);
+  opacity: 0.9;
+}
+
+.vs-editor.is-autoresize .vs-editor-ta,
+.vs-editor.is-autoresize .vs-editor-pre {
+  bottom: auto;
+}
+
+.vs-editor.is-autoresize .vs-editor-ta,
+.dn-blk-code-ta.vs-editor-ta {
+  overflow: auto;
+}
+
+/* VS Code 深色滚动条 */
+.vs-editor-ta::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+.vs-editor-ta::-webkit-scrollbar-track {
+  background: var(--vs-bg);
+}
+.vs-editor-ta::-webkit-scrollbar-thumb {
+  background: rgba(121, 121, 121, 0.4);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.vs-editor-ta::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 100, 100, 0.7);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.vs-editor-ta::-webkit-scrollbar-corner {
+  background: var(--vs-bg);
+}
+
 .editor-statusbar {
   padding: 6px 14px;
-  background: var(--code-header);
-  color: #94a3b8;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  background: var(--vs-accent);
+  color: #ffffff;
+  font-family: var(--vs-font-mono);
+  font-size: 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.editor-status-left {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 240px;
+}
+
+.editor-status-right {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
 }
 
 /* 右侧评测结果与终端面板 */
 .output-card {
   padding: 16px;
-  min-height: 540px;
+  min-height: 560px;
   max-height: 680px;
   overflow-y: auto;
   display: flex;
@@ -2316,7 +2547,7 @@ button {
 }
 
 .oj-editor-wrap {
-  height: 410px;
+  height: 480px;
 }
 
 .oj-panel-card {
@@ -3000,52 +3231,67 @@ button {
   flex-shrink: 0;
 }
 
-/* 代码块 */
+/* 代码块（VS Code Visual Studio Dark 对齐） */
 .dn-blk-code {
   border-radius: 10px;
   overflow: hidden;
-  background: var(--code-bg);
-  border: 1px solid #1e293b;
+  background: var(--vs-bg);
+  border: 1px solid var(--vs-border);
   margin: 2px 0;
 }
 .dn-blk-code-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 10px;
-  background: var(--code-header);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 6px 10px;
+  background: var(--vs-chrome);
+  border-bottom: 1px solid var(--vs-border);
 }
 .dn-code-lang-sel {
   background: rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--vs-fg);
+  border: 1px solid var(--vs-border);
   border-radius: 6px;
   padding: 2px 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-family: var(--vs-font-mono);
+  font-size: 11.5px;
   font-weight: 700;
 }
 .dn-code-hint {
   font-size: 11px;
-  color: #64748b;
-  font-family: var(--font-mono);
+  color: var(--vs-gutter-fg);
+  font-family: var(--vs-font-mono);
 }
 .dn-blk-code-ta,
 .dn-blk-code-pre {
   margin: 0;
-  padding: 10px 14px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.58;
-  color: var(--code-text);
+  padding: 14px 16px;
+  font-family: var(--vs-font-mono);
+  font-size: var(--vs-editor-font-size);
+  line-height: var(--vs-editor-line-height);
+  letter-spacing: 0;
+  color: var(--vs-fg);
   background: transparent;
   tab-size: 4;
+}
+.dn-blk-code-ta.vs-editor-ta {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--vs-caret);
 }
 .dn-blk-code-pre {
   overflow-x: auto;
   cursor: text;
   white-space: pre;
+}
+.dn-blk-code-pre code {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.dn-blk-code-pre .dn-blk-ph {
+  color: var(--vs-gutter-fg);
+  font-style: normal;
 }
 
 .dn-blk-divider {
@@ -3076,29 +3322,36 @@ button {
   background: var(--accent-soft);
 }
 
-/* Markdown 源码模式 */
+/* Markdown 源码模式（VS Code 风格对齐） */
 .dn-source-wrap {
   height: 100%;
   display: flex;
 }
-.dn-source-textarea {
+.dn-source-textarea,
+#dn-source-textarea {
   width: 100%;
   min-height: 220px;
   height: 100%;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
+  padding: 14px 16px;
+  border: 1px solid var(--vs-border);
   border-radius: 10px;
   outline: none;
   resize: none;
-  background: var(--bg-soft);
-  color: var(--text-main);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.62;
+  background: var(--vs-bg);
+  color: var(--vs-fg);
+  caret-color: var(--vs-caret);
+  font-family: var(--vs-font-mono);
+  font-size: var(--vs-editor-font-size);
+  line-height: var(--vs-editor-line-height);
   tab-size: 4;
 }
-.dn-source-textarea:focus {
-  border-color: var(--accent);
+.dn-source-textarea::placeholder,
+#dn-source-textarea::placeholder {
+  color: var(--vs-gutter-fg);
+}
+.dn-source-textarea:focus,
+#dn-source-textarea:focus {
+  border-color: var(--vs-accent);
 }
 
 /* `/` 斜杠命令浮层菜单 & `⋮⋮` 块操作菜单 */

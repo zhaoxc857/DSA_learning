@@ -249,7 +249,7 @@ window.DS_MANIFEST = {
       "title": "《数据结构与算法》小白自学笔记",
       "shortTitle": "全书导读",
       "bundle": "extras",
-      "lineCount": 263
+      "lineCount": 264
     },
     {
       "id": "labsReadme",
@@ -269,7 +269,7 @@ window.DS_MANIFEST = {
     }
   ],
   "stats": {
-    "totalLines": 27248,
+    "totalLines": 27249,
     "totalChapters": 14,
     "totalDocs": 17,
     "totalLabs": 15,

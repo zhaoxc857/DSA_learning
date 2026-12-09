@@ -125,14 +125,14 @@
   --dsv-pill-slate-bg: #f1f5f9;
   --dsv-pill-slate-text: #475569;
 
-  --dsv-code-bg: #0f172a;
-  --dsv-code-text: #e2e8f0;
-  --dsv-code-ln: #64748b;
-  --dsv-code-active: rgba(37, 99, 235, 0.34);
-  --dsv-code-active-border: #38bdf8;
+  --dsv-code-bg: var(--vs-bg, #1E1E1E);
+  --dsv-code-text: var(--vs-fg, #D4D4D4);
+  --dsv-code-ln: var(--vs-gutter-fg, #858585);
+  --dsv-code-active: rgba(38, 79, 120, 0.55);
+  --dsv-code-active-border: var(--vs-accent, #007ACC);
 
   --dsv-font-sans: var(--font-sans, "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-  --dsv-font-mono: var(--font-mono, "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace);
+  --dsv-font-mono: var(--vs-font-mono, var(--font-mono, Consolas, "Courier New", monospace));
   --dsv-radius: 12px;
   --dsv-radius-sm: 8px;
   --dsv-shadow: 0 2px 10px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
@@ -190,7 +190,7 @@
   --dsv-slot-empty: #1e293b;
   --dsv-pill-slate-bg: #1e293b;
   --dsv-pill-slate-text: #cbd5e1;
-  --dsv-code-bg: #090e1a;
+  --dsv-code-bg: var(--vs-bg, #1E1E1E);
   --dsv-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
 
@@ -576,8 +576,9 @@
   background: var(--dsv-code-bg);
   color: var(--dsv-code-text);
   font-family: var(--dsv-font-mono);
-  font-size: 12.3px;
-  line-height: 1.65;
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 4;
   padding: 10px 0;
   overflow-x: auto;
   max-height: 400px;
@@ -592,13 +593,13 @@
 .dsv-code-line.active {
   background: var(--dsv-code-active);
   border-left-color: var(--dsv-code-active-border);
-  color: #ffffff;
+  color: var(--dsv-code-text);
   font-weight: 600;
 }
 .dsv-code-line.active-danger {
   background: rgba(220, 38, 38, 0.34);
   border-left-color: #f87171;
-  color: #ffffff;
+  color: var(--dsv-code-text);
   font-weight: 600;
 }
 .dsv-code-ln {
@@ -609,12 +610,13 @@
   color: var(--dsv-code-ln);
   user-select: none;
 }
-.dsv-code-line.active .dsv-code-ln,
-.dsv-code-line.active-danger .dsv-code-ln { color: #93c5fd; }
-.dsv-ck-kw { color: #93c5fd; }
-.dsv-ck-cm { color: #64748b; font-style: italic; }
-.dsv-ck-ty { color: #5eead4; }
-.dsv-ck-str { color: #fca5a5; }
+.dsv-code-line.active .dsv-code-ln { color: var(--vs-gutter-active, #C6C6C6); }
+.dsv-code-line.active-danger .dsv-code-ln { color: #fca5a5; }
+.dsv-ck-kw { color: var(--hl-kw, #569CD6); }
+.dsv-ck-cm { color: var(--hl-cmt, #6A9955); font-style: normal; }
+.dsv-ck-ty { color: var(--hl-type, #569CD6); }
+.dsv-ck-str { color: var(--hl-str, #CE9178); }
+.dsv-ck-num { color: var(--hl-num, #B5CEA8); }
 
 /* 标签/徽章/表格/辅助面板 */
 .dsv-tag {
@@ -962,6 +964,9 @@
   }
 
   function highlightCpp(line) {
+    if (global.DSRenderer && typeof global.DSRenderer.highlightCode === "function") {
+      return global.DSRenderer.highlightCode(line, "cpp");
+    }
     const s = escHtml(line);
     const cmIdx = s.indexOf("//");
     let codePart = cmIdx >= 0 ? s.slice(0, cmIdx) : s;

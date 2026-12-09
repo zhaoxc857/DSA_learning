@@ -23,7 +23,8 @@
 - **🧪 15 关骨架挖空训练场**：支持标准挖空引导与「🔥 纯手搓练习」一键切换（自动清空函数体保留测试框架，随时可重置还原）；
 - **⭐ 我的收藏本（v1.2.0 新增）**：全站章节精读 / 自测与排错 / 挖空实验 / 全手搓 OJ 四类收藏统一分类管理、按章过滤、实时搜索与**一键精准跳转**（自测折叠题跳转后自动展开定位）；
 - **✨ 底部居中 Notion 风格块级 Markdown 笔记编辑器（v1.2.0 新增）**：居中停靠下半屏边看边记、支持拖拽调高，内置 **12 种块**（正文/标题/列表/待办/引用/提示框/C++ 代码块/图片/分割线）、`/` 斜杠快捷菜单、`⋮⋮` 拖拽排序与无损 Markdown 源码双向切换；
-- **🖼️ 笔记直接 `Ctrl+V` 粘图 / 拖放插图（v1.2.0 新增）**：支持 `Ctrl+V` 剪贴板粘贴截图、拖放本地图片、`/img` 与顶栏按钮插图，内置 **Canvas 等比压缩 + IndexedDB 持久化存储**（避免撑爆 `localStorage`），支持 50%/75%/100% 尺寸切换、**全屏高清灯箱放大**与**导出 `.md` 自动内嵌显图**。
+- **🖼️ 笔记直接 `Ctrl+V` 粘图 / 拖放插图（v1.2.0 新增）**：支持 `Ctrl+V` 剪贴板粘贴截图、拖放本地图片、`/img` 与顶栏按钮插图，内置 **Canvas 等比压缩 + IndexedDB 持久化存储**（避免撑爆 `localStorage`），支持 50%/75%/100% 尺寸切换、**全屏高清灯箱放大**与**导出 `.md` 自动内嵌显图**；
+- **💻 本机 VS Code `Visual Studio Dark` 编码体验对齐（v1.3.0 新增）**：全站「15 关骨架挖空」「16 题全手搓 OJ」「30 个示例运行库」与笔记代码块统一升级为 **VS Code `Visual Studio Dark` 主题**（`#1E1E1E` / `#252526` / `#007ACC` 状态栏与原版 C++ 语法配色、`Consolas` 18px / 1.5 行高、行号槽、当前行高亮、`Ln/Col` 实时光标状态、多行 `Tab`/`Shift+Tab`、智能缩进、括号引号自动配对、`Ctrl+/` 行注释及独立撤销重做栈）。
 
 | 使用方式 | 操作步骤 | 支持功能 |
 |---|---|---|
@@ -34,18 +35,18 @@
 
 ---
 
-## 🖥️ Tauri 2 原生桌面 App（`desktop-app/`，最新 `v1.2.0`）
+## 🖥️ Tauri 2 原生桌面 App（`desktop-app/`，最新 `v1.3.0`）
 
 除了网页版与离线版，本项目还提供基于 **Tauri 2 + Rust + WebView2** 打包的 Windows 原生桌面客户端（与 `学习网站/` 共用同一套前端 `DSBackend` 桥接层，三端无缝兼容）：
 
 - **Rust 原生直连本机 `g++`**：自动探测系统 `PATH` 及常见 MSYS2 / MinGW / Dev-Cpp 安装路径，内嵌 `test_kit.h`，原生支持 **16 道全手搓 OJ 多用例真编译评测（AC/WA/CE/TLE/RE）**、自定义 `stdin` 运行、15 关实验评测与 30 份代码演示；
 - **零 Python 依赖、免本地端口**：无需安装 Python，不占用本地 HTTP 端口，关窗即退出；
 - **全程无黑框**：采用 `windows_subsystem = "windows"` 且所有子进程启用 `CREATE_NO_WINDOW`，启动与编译评测均零控制台闪烁；
-- **轻量小体积与完整本地持久化**：`v1.2.0` 便携单文件 `.exe` 仅约 **7.3 MB**，NSIS 中文安装包仅约 **2.3 MB**，独立运行自动持久化学习与 OJ 通关进度、⭐ 收藏本、Notion 块级笔记及 IndexedDB 粘贴图片。
+- **轻量小体积与完整本地持久化**：`v1.3.0` 便携单文件 `.exe` 轻量化打包，NSIS 中文安装包小巧易用，独立运行自动持久化学习与 OJ 通关进度、⭐ 收藏本、Notion 块级笔记及 IndexedDB 粘贴图片。
 
 ### 下载或自行构建
 
-- **直接下载（推荐）**：前往本仓库 [GitHub Releases](https://github.com/zhaoxc857/DSA_learning/releases) 下载最新 **`v1.2.0-desktop`** Windows 便携单文件版（`DSA-Learning_1.2.0_x64-portable.exe`）或中文安装程序（`DSA-Learning_1.2.0_x64-setup.exe`），双击即用。
+- **直接下载（推荐）**：前往本仓库 [GitHub Releases](https://github.com/zhaoxc857/DSA_learning/releases) 下载最新 **`v1.3.0-desktop`** Windows 便携单文件版（`DSA-Learning_1.3.0_x64-portable.exe`）或中文安装程序（`DSA-Learning_1.3.0_x64-setup.exe`），双击即用。
 - **本地一键构建**（需已安装 [Rust](https://www.rust-lang.org/) 与 [Node.js](https://nodejs.org/)）：
   ```bash
   cd desktop-app

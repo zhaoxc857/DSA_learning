@@ -38,12 +38,14 @@
      ------------------------------------------------------------------------ */
   var CPP_KEYWORDS = new Set([
     'alignas', 'alignof', 'and', 'asm', 'auto', 'break', 'case', 'catch', 'class',
-    'const', 'constexpr', 'continue', 'default', 'delete', 'do', 'else', 'enum',
-    'explicit', 'extern', 'false', 'for', 'friend', 'goto', 'if', 'inline',
-    'mutable', 'namespace', 'new', 'noexcept', 'nullptr', 'NULL', 'operator',
-    'private', 'protected', 'public', 'register', 'return', 'sizeof', 'static',
-    'static_cast', 'struct', 'switch', 'template', 'this', 'throw', 'true', 'try',
-    'typedef', 'typename', 'union', 'using', 'virtual', 'volatile', 'while'
+    'const', 'constexpr', 'const_cast', 'continue', 'decltype', 'default', 'delete',
+    'do', 'dynamic_cast', 'else', 'enum', 'explicit', 'extern', 'false', 'final',
+    'for', 'friend', 'goto', 'if', 'inline', 'mutable', 'namespace', 'new',
+    'noexcept', 'nullptr', 'NULL', 'operator', 'override', 'private', 'protected',
+    'public', 'register', 'reinterpret_cast', 'return', 'sizeof', 'static',
+    'static_assert', 'static_cast', 'struct', 'switch', 'template', 'this',
+    'throw', 'true', 'try', 'typedef', 'typename', 'union', 'using', 'virtual',
+    'volatile', 'while'
   ]);
 
   var CPP_TYPES = new Set([
@@ -78,7 +80,7 @@
   }
 
   function highlightCpp(code) {
-    var tokenRe = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|^[ \t]*#[ \t]*[a-zA-Z_]\w*(?:[^\n]*)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b0[xX][0-9a-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[uUlLfF]*\b|\b[A-Za-z_]\w*\b/gm;
+    var tokenRe = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|^[ \t]*#[ \t]*include\b[ \t]*(?:<[^>\n]+>|"(?:\\.|[^"\\])*")|^[ \t]*#[ \t]*[a-zA-Z_]\w*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b0[xX][0-9a-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[uUlLfF]*\b|\b[A-Za-z_]\w*\b/gm;
     var out = '';
     var lastIdx = 0;
     var m;
@@ -90,8 +92,23 @@
       var esc = escapeHtml(tok);
       if (tok.startsWith('//') || tok.startsWith('/*')) {
         out += '<span class="hl-cmt">' + esc + '</span>';
+      } else if (/^[ \t]*#[ \t]*include\b/.test(tok)) {
+        var incMatch = tok.match(/^([ \t]*)(#[ \t]*include)([ \t]*)(.+)$/);
+        if (incMatch) {
+          out += escapeHtml(incMatch[1]) +
+            '<span class="hl-pre">' + escapeHtml(incMatch[2]) + '</span>' +
+            escapeHtml(incMatch[3]) +
+            '<span class="hl-str">' + escapeHtml(incMatch[4]) + '</span>';
+        } else {
+          out += '<span class="hl-pre">' + esc + '</span>';
+        }
       } else if (/^[ \t]*#/.test(tok)) {
-        out += '<span class="hl-pre">' + esc + '</span>';
+        var preMatch = tok.match(/^([ \t]*)(#.+)$/);
+        if (preMatch) {
+          out += escapeHtml(preMatch[1]) + '<span class="hl-pre">' + escapeHtml(preMatch[2]) + '</span>';
+        } else {
+          out += '<span class="hl-pre">' + esc + '</span>';
+        }
       } else if (tok[0] === '"' || tok[0] === "'") {
         out += '<span class="hl-str">' + esc + '</span>';
       } else if (/^\d/.test(tok)) {

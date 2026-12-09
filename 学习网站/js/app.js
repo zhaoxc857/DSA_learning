@@ -202,7 +202,11 @@
         var srvModal = document.getElementById('server-modal');
         if (srvModal) srvModal.classList.add('hidden');
         if (currentRoute === 'lab') {
-          renderCurrentView();
+          if (global.DSLabView && typeof global.DSLabView.refreshServerStatus === 'function') {
+            global.DSLabView.refreshServerStatus();
+          } else {
+            renderCurrentView();
+          }
         }
         toast('后台评测服务已安全关闭，可随时双击「启动学习网站.vbs」重启', 'info');
         return true;
@@ -1269,9 +1273,13 @@
 
     // 检测本地 server.py & g++
     checkServer(false).then(function () {
-      // 如果当前停留在 lab 页面，检测完成后自动刷新离线/在线横幅
+      // 如果当前停留在 lab 页面，检测完成后就地刷新离线/在线横幅（不销毁编辑器）
       if (currentRoute === 'lab') {
-        renderCurrentView();
+        if (global.DSLabView && typeof global.DSLabView.refreshServerStatus === 'function') {
+          global.DSLabView.refreshServerStatus();
+        } else {
+          renderCurrentView();
+        }
       }
     });
 

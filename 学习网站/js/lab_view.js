@@ -1,6 +1,6 @@
 /* ==========================================================================
    js/lab_view.js — 代码实战场：15 关骨架挖空(含纯手搓重置) + 16 题全手搓 OJ + 30 示例运行库
-   暴露全局接口：window.DSLabView = { mount, unmount }
+   暴露全局接口：window.DSLabView = { mount, unmount, refreshServerStatus, _toPureScratchCode }
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -10,6 +10,8 @@
   var DEMO_DRAFT_PREFIX = 'ds_demo_draft_';
   var activeMountToken = 0;
   var activeContainer = null;
+  var activeEditorController = null;
+  var activeSaveTimer = null;
 
   var state = {
     mode: 'labs', // 'labs' | 'oj' | 'demos'
@@ -44,8 +46,20 @@
     );
   }
 
+  function destroyActiveEditor() {
+    if (activeSaveTimer) {
+      clearTimeout(activeSaveTimer);
+      activeSaveTimer = null;
+    }
+    if (activeEditorController) {
+      try { activeEditorController.destroy(); } catch (e) {}
+      activeEditorController = null;
+    }
+  }
+
   function unmount() {
     activeMountToken++;
+    destroyActiveEditor();
     activeContainer = null;
     state.running = false;
   }
@@ -275,57 +289,145 @@
       .catch(function () {});
   }
 
-  function renderLineNumbers(gutterEl, text) {
-    if (!gutterEl) return;
-    var count = String(text || '').split('\n').length;
-    var arr = [];
-    for (var i = 1; i <= count; i++) arr.push(i);
-    gutterEl.textContent = arr.join('\n');
+  function renderEditorMarkup(opts) {
+    if (global.DSCodeEditor && typeof global.DSCodeEditor.renderMarkup === 'function') {
+      return global.DSCodeEditor.renderMarkup({
+        id: 'lab-editor',
+        wrapClass: opts.wrapClass || 'code-editor-wrap',
+        textareaClass: 'code-textarea',
+        value: opts.value != null ? String(opts.value) : '',
+        lang: 'cpp',
+        showGutter: true,
+        ariaLabel: opts.ariaLabel || 'C++ 代码编辑器'
+      });
+    }
+    return (
+      '<div class="' + escapeHtml(opts.wrapClass || 'code-editor-wrap') + '">' +
+        '<pre class="code-gutter" id="lab-gutter" aria-hidden="true"></pre>' +
+        '<textarea class="code-textarea" id="lab-editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off">' + escapeHtml(opts.value || '') + '</textarea>' +
+      '</div>'
+    );
   }
 
-  function bindEditorBehavior(textarea, gutterEl, statusEl, onSave, onRunShortcut) {
-    renderLineNumbers(gutterEl, textarea.value);
+  function renderStatusBarHtml(leftText) {
+    return (
+      '<div class="editor-statusbar">' +
+        '<span class="editor-status-left">' + leftText + '</span>' +
+        '<span class="editor-status-right">' +
+          '<span id="lab-cursor-pos">Ln 1, Col 1</span>' +
+          '<span>|</span>' +
+          '<span>Spaces: 4</span>' +
+          '<span>|</span>' +
+          '<span>UTF-8</span>' +
+          '<span>|</span>' +
+          '<span>C++</span>' +
+          '<span>|</span>' +
+          '<span id="lab-save-status">✓ 已载入</span>' +
+        '</span>' +
+      '</div>'
+    );
+  }
 
-    textarea.addEventListener('scroll', function () {
-      gutterEl.scrollTop = textarea.scrollTop;
-    });
+  function mountLabEditor(containerEl, opts) {
+    destroyActiveEditor();
+    var editorEl = containerEl.querySelector('#lab-editor');
+    var statusEl = containerEl.querySelector('#lab-save-status');
+    var cursorEl = containerEl.querySelector('#lab-cursor-pos');
+    var vsRoot = editorEl && editorEl.closest ? editorEl.closest('.vs-editor') : containerEl.querySelector('.vs-editor');
 
-    var saveTimer = null;
-    textarea.addEventListener('input', function () {
-      renderLineNumbers(gutterEl, textarea.value);
-      onSave(textarea.value);
+    function updateCursor(info) {
+      if (!cursorEl || !info) return;
+      cursorEl.textContent = 'Ln ' + info.line + ', Col ' + info.col;
+    }
+
+    function handleDraftChange(val) {
+      if (typeof opts.onSave === 'function') opts.onSave(val);
       if (statusEl) statusEl.textContent = '编辑中…';
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(function () {
+      if (activeSaveTimer) clearTimeout(activeSaveTimer);
+      activeSaveTimer = setTimeout(function () {
         if (statusEl) statusEl.textContent = '✓ 草稿已自动保存';
       }, 260);
-    });
+    }
 
-    textarea.addEventListener('keydown', function (ev) {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
-        ev.preventDefault();
-        if (typeof onRunShortcut === 'function') onRunShortcut();
-        return;
-      }
-      if (ev.key === 'Tab') {
-        ev.preventDefault();
-        var start = textarea.selectionStart;
-        var end = textarea.selectionEnd;
-        var val = textarea.value;
-        if (ev.shiftKey) {
-          var lineStart = val.lastIndexOf('\n', start - 1) + 1;
-          if (val.slice(lineStart, lineStart + 4) === '    ') {
-            textarea.value = val.slice(0, lineStart) + val.slice(lineStart + 4);
-            textarea.selectionStart = Math.max(lineStart, start - 4);
-            textarea.selectionEnd = Math.max(lineStart, end - 4);
+    if (global.DSCodeEditor && vsRoot) {
+      activeEditorController = global.DSCodeEditor.attach(vsRoot, {
+        value: opts.value != null ? String(opts.value) : '',
+        lang: 'cpp',
+        onInput: handleDraftChange,
+        onSave: function (val) {
+          if (typeof opts.onSave === 'function') opts.onSave(val);
+          if (activeSaveTimer) {
+            clearTimeout(activeSaveTimer);
+            activeSaveTimer = null;
           }
-        } else {
-          textarea.value = val.slice(0, start) + '    ' + val.slice(end);
-          textarea.selectionStart = textarea.selectionEnd = start + 4;
+          if (statusEl) statusEl.textContent = '✓ 草稿已自动保存';
+        },
+        onRunShortcut: opts.onRunShortcut,
+        onCursorChange: updateCursor
+      });
+      editorEl = activeEditorController.textarea;
+    } else if (editorEl) {
+      editorEl.value = opts.value != null ? String(opts.value) : '';
+      editorEl.addEventListener('input', function () {
+        handleDraftChange(editorEl.value);
+      });
+      editorEl.addEventListener('keydown', function (ev) {
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && typeof opts.onRunShortcut === 'function') {
+          ev.preventDefault();
+          opts.onRunShortcut();
         }
-        textarea.dispatchEvent(new Event('input'));
+      });
+    }
+
+    return editorEl;
+  }
+
+  function getEditorValue(containerEl) {
+    if (activeEditorController && typeof activeEditorController.getValue === 'function') {
+      return activeEditorController.getValue();
+    }
+    var el = containerEl ? containerEl.querySelector('#lab-editor') : null;
+    return el ? el.value : '';
+  }
+
+  function setEditorValue(newVal, containerEl, statusText) {
+    var next = String(newVal == null ? '' : newVal);
+    if (activeEditorController && typeof activeEditorController.setValue === 'function') {
+      activeEditorController.setValue(next, { silent: true });
+      if (activeEditorController.textarea) {
+        activeEditorController.textarea.scrollTop = 0;
+        activeEditorController.textarea.scrollLeft = 0;
+        activeEditorController.textarea.selectionStart = 0;
+        activeEditorController.textarea.selectionEnd = 0;
       }
-    });
+      activeEditorController.sync();
+    } else {
+      var el = containerEl ? containerEl.querySelector('#lab-editor') : null;
+      if (el) el.value = next;
+    }
+    if (activeSaveTimer) {
+      clearTimeout(activeSaveTimer);
+      activeSaveTimer = null;
+    }
+    var statusEl = containerEl ? containerEl.querySelector('#lab-save-status') : null;
+    if (statusEl && statusText) statusEl.textContent = statusText;
+  }
+
+  function buildServerBadgeHtml(srv) {
+    srv = srv || getServerStatus();
+    if (srv.mode === 'tauri' && srv.gpp) {
+      return '<span class="badge badge-green">🖥️ 桌面版 · g++ 直连就绪 · ' + escapeHtml(srv.gppVersion || 'g++') + '</span>';
+    }
+    if (srv.mode === 'tauri' && !srv.gpp) {
+      return '<span class="badge badge-amber">🖥️ 桌面版 · 需安装 MinGW/MSYS2 g++</span>';
+    }
+    if (srv.online && srv.gpp) {
+      return '<span class="badge badge-green">🟢 g++ 在线评测就绪 · ' + escapeHtml(srv.gppVersion || 'g++') + '</span>';
+    }
+    if (srv.online && !srv.gpp) {
+      return '<span class="badge badge-amber">⚠️ 本地服务在线但未检出 g++</span>';
+    }
+    return '<span class="badge badge-amber">📦 纯离线预览模式（启动桌面版或双击 启动学习网站.vbs 开启真编译）</span>';
   }
 
   function renderOfflineGuide(item, kind, srv) {
@@ -621,9 +723,261 @@
     return '<span class="diff-stars" title="难度 ' + d + ' 星">' + '★'.repeat(d) + '☆'.repeat(3 - d) + '</span>';
   }
 
+  function buildLabsListHtml(labs, curLabId) {
+    var q = state.filterText.trim().toLowerCase();
+    var filteredLabs = labs.filter(function (l) {
+      if (!q) return true;
+      return (l.id + ' ' + l.title + ' ' + (l.desc || '') + ' ' + (l.chapterId || '')).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!filteredLabs.length) {
+      return '<div style="padding:16px;font-size:12.5px;color:var(--text-muted);">无匹配关卡</div>';
+    }
+    return filteredLabs.map(function (l) {
+      var passed = isLabPassed(l.id);
+      var draft = hasCustomDraft(l);
+      var icon = passed ? '✅' : (draft ? '🔧' : '⬜');
+      return (
+        '<button type="button" class="lab-list-item' + (l.id === curLabId ? ' active' : '') + '" data-select-lab="' + escapeHtml(l.id) + '">' +
+          '<span class="lab-item-icon">' + icon + '</span>' +
+          '<div class="lab-item-info">' +
+            '<div class="lab-item-title">Lab ' + escapeHtml(l.id) + ' · ' + escapeHtml(l.title) + '</div>' +
+            '<div class="lab-item-sub">第 ' + escapeHtml(l.chapterId || '?') + ' 章 · ' + (l.testCount || '?') + ' 项测试</div>' +
+          '</div>' +
+        '</button>'
+      );
+    }).join('');
+  }
+
+  function buildOJListHtml(ojs, curProbId) {
+    var q = state.filterText.trim().toLowerCase();
+    var filtered = ojs.filter(function (p) {
+      if (state.ojChapterFilter !== 'all' && p.chapterId !== state.ojChapterFilter) return false;
+      if (state.ojDiffFilter !== 'all' && String(p.difficulty) !== state.ojDiffFilter) return false;
+      if (!q) return true;
+      return (p.id + ' ' + p.num + ' ' + p.title + ' ' + (p.summary || '') + ' ' + (p.tags || []).join(' ')).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!filtered.length) {
+      return '<div style="padding:16px;font-size:12.5px;color:var(--text-muted);">无匹配题目</div>';
+    }
+    return filtered.map(function (p) {
+      var ac = isOJPassed(p.id);
+      var draft = hasCustomOJDraft(p);
+      var ico = ac ? '✅' : (draft ? '🔧' : '⬜');
+      var numStr = '#' + String(p.num).padStart(2, '0');
+      return (
+        '<button type="button" class="lab-list-item' + (p.id === curProbId ? ' active' : '') + '" data-select-oj="' + escapeHtml(p.id) + '">' +
+          '<span class="lab-item-icon">' + ico + '</span>' +
+          '<div class="lab-item-info">' +
+            '<div class="lab-item-title">' + numStr + ' ' + escapeHtml(p.title) + '</div>' +
+            '<div class="lab-item-sub">第 ' + escapeHtml(p.chapterId) + ' 章 · ' + '★'.repeat(p.difficulty || 1) + ' · ' + ((p.testCases && p.testCases.length) || 5) + ' 组用例</div>' +
+          '</div>' +
+        '</button>'
+      );
+    }).join('');
+  }
+
+  function buildDemosListHtml(demos, curDemoFilename) {
+    var q = state.filterText.trim().toLowerCase();
+    var filteredDemos = demos.filter(function (d) {
+      if (!q) return true;
+      return (d.filename + ' ' + (d.title || '') + ' ' + (d.chapterId || '')).toLowerCase().indexOf(q) !== -1;
+    });
+    if (!filteredDemos.length) {
+      return '<div style="padding:16px;font-size:12.5px;color:var(--text-muted);">无匹配演示</div>';
+    }
+    return filteredDemos.map(function (d) {
+      return (
+        '<button type="button" class="lab-list-item' + (d.filename === curDemoFilename ? ' active' : '') + '" data-select-demo="' + escapeHtml(d.filename) + '">' +
+          '<span class="lab-item-icon">📄</span>' +
+          '<div class="lab-item-info">' +
+            '<div class="lab-item-title">' + escapeHtml(d.title || d.filename) + '</div>' +
+            '<div class="lab-item-sub">' + escapeHtml(d.filename) + '</div>' +
+          '</div>' +
+        '</button>'
+      );
+    }).join('');
+  }
+
+  function getCurrentItemForKind(kind) {
+    if (kind === 'oj') {
+      var ojs = global.DS_OJ_PROBLEMS || [];
+      return ojs.find(function (p) { return p.id === state.ojId; }) || ojs[0] || null;
+    }
+    if (kind === 'demo') {
+      var demos = global.DS_DEMOS || [];
+      return demos.find(function (d) { return d.filename === state.demoFilename; }) || demos[0] || null;
+    }
+    var labs = global.DS_LABS || [];
+    return labs.find(function (l) { return l.id === state.labId; }) || labs[0] || null;
+  }
+
+  function bindOfflineGuideEvents(scopeEl, item, kind, containerEl, token, flushFn) {
+    if (!scopeEl) return;
+    function flush() { if (typeof flushFn === 'function') flushFn(); }
+
+    var btnOffDl = scopeEl.querySelector('#btn-offline-download');
+    if (btnOffDl) {
+      btnOffDl.addEventListener('click', function () {
+        flush();
+        var fname = kind === 'demo'
+          ? (item ? item.filename : 'demo.cpp')
+          : (kind === 'oj' ? ((item ? item.id : 'oj01') + '_solution.cpp') : ('lab' + (item ? item.id : '00') + '_todo.cpp'));
+        downloadFile(fname, getEditorValue(containerEl));
+        notify('已下载 ' + fname, 'success');
+      });
+    }
+    var btnOffCmd = scopeEl.querySelector('#btn-offline-copy-cmd');
+    if (btnOffCmd) {
+      btnOffCmd.addEventListener('click', function () {
+        var cmd = btnOffCmd.getAttribute('data-cmd');
+        copyText(cmd).then(function () { notify('命令已复制：' + cmd, 'success'); });
+      });
+    }
+    var btnRecheck = scopeEl.querySelector('#btn-recheck-srv');
+    if (btnRecheck) {
+      btnRecheck.addEventListener('click', function () {
+        flush();
+        if (global.DSApp && typeof global.DSApp.checkServer === 'function') {
+          global.DSApp.checkServer(true).then(function () {
+            if (isStillMounted(token, containerEl)) refreshServerStatus();
+          });
+        }
+      });
+    }
+  }
+
+  function refreshCompletionBadges(containerEl) {
+    if (!containerEl || !containerEl.isConnected) return;
+    var labs = global.DS_LABS || [];
+    var ojs = global.DS_OJ_PROBLEMS || [];
+    var passedLabsCount = labs.filter(function (l) { return isLabPassed(l.id); }).length;
+    var passedOJCount = ojs.filter(function (p) { return isOJPassed(p.id); }).length;
+
+    var labsTab = containerEl.querySelector('[data-lab-mode="labs"]');
+    if (labsTab) labsTab.textContent = '🧩 15 关骨架挖空 (' + passedLabsCount + '/' + labs.length + ')';
+    var ojTab = containerEl.querySelector('[data-lab-mode="oj"]');
+    if (ojTab) ojTab.textContent = '🔥 16 题全手搓 OJ (' + passedOJCount + '/' + ojs.length + ')';
+
+    var labPassBadge = containerEl.querySelector('#lab-pass-badge');
+    if (labPassBadge) {
+      var labPassed = isLabPassed(state.labId);
+      labPassBadge.className = 'badge ' + (labPassed ? 'badge-green' : 'badge-amber');
+      labPassBadge.textContent = labPassed ? '✅ 已通关' : '🔧 待通关';
+    }
+
+    var ojPassBadge = containerEl.querySelector('#oj-pass-badge');
+    if (ojPassBadge) {
+      var ojPassed = isOJPassed(state.ojId);
+      ojPassBadge.className = 'badge ' + (ojPassed ? 'badge-green' : 'badge-amber');
+      ojPassBadge.textContent = ojPassed ? '✅ 已 AC' : '🔥 待挑战';
+    }
+
+    var labMap = {};
+    labs.forEach(function (l) { labMap[l.id] = l; });
+    containerEl.querySelectorAll('.lab-list-item[data-select-lab]').forEach(function (btn) {
+      var lid = btn.getAttribute('data-select-lab');
+      var icoEl = btn.querySelector('.lab-item-icon');
+      if (!icoEl || !labMap[lid]) return;
+      icoEl.textContent = isLabPassed(lid) ? '✅' : (hasCustomDraft(labMap[lid]) ? '🔧' : '⬜');
+    });
+
+    var ojMap = {};
+    ojs.forEach(function (p) { ojMap[p.id] = p; });
+    containerEl.querySelectorAll('.lab-list-item[data-select-oj]').forEach(function (btn) {
+      var pid = btn.getAttribute('data-select-oj');
+      var icoEl = btn.querySelector('.lab-item-icon');
+      if (!icoEl || !ojMap[pid]) return;
+      icoEl.textContent = isOJPassed(pid) ? '✅' : (hasCustomOJDraft(ojMap[pid]) ? '🔧' : '⬜');
+    });
+  }
+
+  function bindSidebarSelectionEvents(listScrollEl, containerEl, token, flushFn) {
+    if (!listScrollEl) return;
+    function flush() { if (typeof flushFn === 'function') flushFn(); }
+
+    listScrollEl.querySelectorAll('[data-select-lab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        flush();
+        state.labId = btn.getAttribute('data-select-lab');
+        state.lastJudgeResult = null;
+        state.showHints = false;
+        state.showSolution = false;
+        render(containerEl, token);
+      });
+    });
+
+    listScrollEl.querySelectorAll('[data-select-oj]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        flush();
+        var nextId = btn.getAttribute('data-select-oj');
+        var ojs = global.DS_OJ_PROBLEMS || [];
+        state.ojId = nextId;
+        state.lastOJResult = null;
+        state.lastOJCustomResult = null;
+        state.ojSolutionUnlocked = false;
+        var nextProb = ojs.find(function (p) { return p.id === nextId; });
+        state.ojCustomStdin = (nextProb && nextProb.samples && nextProb.samples[0]) ? (nextProb.samples[0].input || '') : '';
+        render(containerEl, token);
+      });
+    });
+
+    listScrollEl.querySelectorAll('[data-select-demo]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        flush();
+        state.demoFilename = btn.getAttribute('data-select-demo');
+        state.lastDemoResult = null;
+        state.demoCustomStdin = '';
+        render(containerEl, token);
+      });
+    });
+  }
+
+  function updateSidebarListInPlace(containerEl, kind, token, flushFn) {
+    var listScroll = containerEl ? containerEl.querySelector('.lab-list-scroll') : null;
+    if (!listScroll) return;
+    if (kind === 'oj') {
+      listScroll.innerHTML = buildOJListHtml(global.DS_OJ_PROBLEMS || [], state.ojId);
+    } else if (kind === 'demo') {
+      listScroll.innerHTML = buildDemosListHtml(global.DS_DEMOS || [], state.demoFilename);
+    } else {
+      listScroll.innerHTML = buildLabsListHtml(global.DS_LABS || [], state.labId);
+    }
+    bindSidebarSelectionEvents(listScroll, containerEl, token, flushFn);
+  }
+
+  function buildOJPanelBodyHtml(curProb, srv) {
+    var samples = Array.isArray(curProb.samples) ? curProb.samples : [];
+    if (state.ojPanelTab === 'judge') {
+      return (
+        ((!srv.online || !srv.gpp) ? renderOfflineGuide(curProb, 'oj', srv) : '') +
+        renderOJJudgeResult(state.lastOJResult, curProb)
+      );
+    }
+    return (
+      ((!srv.online || !srv.gpp) ? renderOfflineGuide(curProb, 'oj', srv) : '') +
+      '<div>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">' +
+          '<span style="font-size:12px;font-weight:700;color:var(--text-sub);">自定义标准输入 (stdin)</span>' +
+          '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+            samples.map(function (_, idx) {
+              return '<button type="button" class="btn btn-sm" data-oj-fill-sample="' + idx + '">填入样例 ' + (idx + 1) + '</button>';
+            }).join('') +
+            '<button type="button" class="btn btn-sm btn-primary" id="btn-oj-run-custom"' + (state.running ? ' disabled' : '') + '>' +
+              (state.running ? '⏳ 运行中…' : '▶ 自测运行') +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+        '<textarea id="oj-stdin-input" class="stdin-textarea" placeholder="在此输入自定义测试数据，或点击上方「填入样例」…">' + escapeHtml(state.ojCustomStdin) + '</textarea>' +
+      '</div>' +
+      renderDemoResult(state.lastOJCustomResult, '自测运行输出区')
+    );
+  }
+
   function render(containerEl, token) {
     if (token !== undefined && !isStillMounted(token, containerEl)) return;
     var mountToken = token !== undefined ? token : activeMountToken;
+    destroyActiveEditor();
+
     var labs = global.DS_LABS || [];
     var ojs = global.DS_OJ_PROBLEMS || [];
     var demos = global.DS_DEMOS || [];
@@ -636,19 +990,6 @@
     var passedLabsCount = labs.filter(function (l) { return isLabPassed(l.id); }).length;
     var passedOJCount = ojs.filter(function (p) { return isOJPassed(p.id); }).length;
 
-    var statusBadgeHtml = '';
-    if (srv.mode === 'tauri' && srv.gpp) {
-      statusBadgeHtml = '<span class="badge badge-green">🖥️ 桌面版 · g++ 直连就绪 · ' + escapeHtml(srv.gppVersion || 'g++') + '</span>';
-    } else if (srv.mode === 'tauri' && !srv.gpp) {
-      statusBadgeHtml = '<span class="badge badge-amber">🖥️ 桌面版 · 需安装 MinGW/MSYS2 g++</span>';
-    } else if (srv.online && srv.gpp) {
-      statusBadgeHtml = '<span class="badge badge-green">🟢 g++ 在线评测就绪 · ' + escapeHtml(srv.gppVersion || 'g++') + '</span>';
-    } else if (srv.online && !srv.gpp) {
-      statusBadgeHtml = '<span class="badge badge-amber">⚠️ 本地服务在线但未检出 g++</span>';
-    } else {
-      statusBadgeHtml = '<span class="badge badge-amber">📦 纯离线预览模式（启动桌面版或双击 启动学习网站.vbs 开启真编译）</span>';
-    }
-
     var topBarHtml =
       '<div class="lab-top-bar">' +
         '<div class="mode-tabs">' +
@@ -656,8 +997,8 @@
           '<button type="button" class="mode-tab' + (state.mode === 'oj' ? ' active' : '') + '" data-lab-mode="oj">🔥 16 题全手搓 OJ (' + passedOJCount + '/' + ojs.length + ')</button>' +
           '<button type="button" class="mode-tab' + (state.mode === 'demos' ? ' active' : '') + '" data-lab-mode="demos">📦 30 个示例运行库 (' + demos.length + ')</button>' +
         '</div>' +
-        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-          statusBadgeHtml +
+        '<div id="lab-server-status-slot" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          buildServerBadgeHtml(srv) +
         '</div>' +
       '</div>';
 
@@ -682,34 +1023,14 @@
     state.labId = curLab.id;
     localStorage.setItem('ds_last_lab', curLab.id);
 
-    var q = state.filterText.trim().toLowerCase();
-    var filteredLabs = labs.filter(function (l) {
-      if (!q) return true;
-      return (l.id + ' ' + l.title + ' ' + (l.desc || '') + ' ' + (l.chapterId || '')).toLowerCase().indexOf(q) !== -1;
-    });
-
-    var listHtml = filteredLabs.map(function (l) {
-      var passed = isLabPassed(l.id);
-      var draft = hasCustomDraft(l);
-      var icon = passed ? '✅' : (draft ? '🔧' : '⬜');
-      return (
-        '<button type="button" class="lab-list-item' + (l.id === curLab.id ? ' active' : '') + '" data-select-lab="' + escapeHtml(l.id) + '">' +
-          '<span class="lab-item-icon">' + icon + '</span>' +
-          '<div class="lab-item-info">' +
-            '<div class="lab-item-title">Lab ' + escapeHtml(l.id) + ' · ' + escapeHtml(l.title) + '</div>' +
-            '<div class="lab-item-sub">第 ' + escapeHtml(l.chapterId || '?') + ' 章 · ' + (l.testCount || '?') + ' 项测试</div>' +
-          '</div>' +
-        '</button>'
-      );
-    }).join('');
-
+    var listHtml = buildLabsListHtml(labs, curLab.id);
     var codeVal = getDraft(curLab);
     var isPassed = isLabPassed(curLab.id);
 
-    var hintsHtml = '';
-    if (state.showHints) {
+    function buildHintsCardHtml() {
+      if (!state.showHints) return '';
       var hints = Array.isArray(curLab.hints) ? curLab.hints : [];
-      hintsHtml =
+      return (
         '<div class="card drawer-card">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
             '<strong>💡 不剧透分步推导提示（共 ' + hints.length + ' 组）</strong>' +
@@ -727,15 +1048,16 @@
                 );
               }).join('')
             : '<p style="margin:0;font-size:13px;color:var(--text-muted);">请直接阅读代码中的 TODO 注释推导每一步逻辑。</p>') +
-        '</div>';
+        '</div>'
+      );
     }
 
-    var solHtml = '';
-    if (state.showSolution) {
+    function buildSolutionCardHtml() {
+      if (!state.showSolution) return '';
       var solBlock = global.DSRenderer
         ? global.DSRenderer.renderCodeBlockHtml(curLab.solutionCode || '// 暂无参考答案', 'cpp')
         : '<pre class="terminal-pre">' + escapeHtml(curLab.solutionCode || '') + '</pre>';
-      solHtml =
+      return (
         '<div class="card drawer-card" style="border-left-color:var(--purple);">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">' +
             '<strong>🔑 参考答案对比（建议先独立手写 15 分钟再参考！）</strong>' +
@@ -745,8 +1067,15 @@
             '</div>' +
           '</div>' +
           '<div class="md-body">' + solBlock + '</div>' +
-        '</div>';
+        '</div>'
+      );
     }
+
+    var saveDiskMarkup = srv.online
+      ? '<label class="checkbox-label" title="勾选后评测时会同步写回硬盘上的 labs 目录对应 todo.cpp"><input type="checkbox" id="chk-save-disk"' + (state.saveToDisk ? ' checked' : '') + ' /> 💾 同步保存到 labs</label>'
+      : '';
+
+    var statusLeft = 'labs/' + escapeHtml(curLab.folder || '') + '/lab' + escapeHtml(curLab.id) + '_todo.cpp · Ctrl+Enter 运行/评测';
 
     containerEl.innerHTML =
       topBarHtml +
@@ -755,7 +1084,7 @@
           '<div class="lab-list-head">' +
             '<input id="lab-filter-input" class="lab-filter-input" type="text" placeholder="🔍 筛选 15 关实验…" value="' + escapeHtml(state.filterText) + '" />' +
           '</div>' +
-          '<div class="lab-list-scroll">' + (listHtml || '<div style="padding:16px;font-size:12.5px;color:var(--text-muted);">无匹配关卡</div>') + '</div>' +
+          '<div class="lab-list-scroll">' + listHtml + '</div>' +
         '</aside>' +
         '<section class="lab-workspace">' +
           '<div class="card lab-header-card">' +
@@ -763,7 +1092,7 @@
               '<div>' +
                 '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
                   '<span class="badge badge-blue">Lab ' + escapeHtml(curLab.id) + '</span>' +
-                  '<span class="badge ' + (isPassed ? 'badge-green' : 'badge-amber') + '">' + (isPassed ? '✅ 已通关' : '🔧 待通关') + '</span>' +
+                  '<span id="lab-pass-badge" class="badge ' + (isPassed ? 'badge-green' : 'badge-amber') + '">' + (isPassed ? '✅ 已通关' : '🔧 待通关') + '</span>' +
                   '<span class="badge">断言数 ' + (curLab.testCount || '?') + '</span>' +
                   '<h2 class="lab-title">' + escapeHtml(curLab.title) + '</h2>' +
                 '</div>' +
@@ -777,8 +1106,8 @@
               '</div>' +
             '</div>' +
           '</div>' +
-          hintsHtml +
-          solHtml +
+          '<div id="lab-hints-slot"' + (state.showHints ? '' : ' class="hidden"') + '>' + buildHintsCardHtml() + '</div>' +
+          '<div id="lab-solution-slot"' + (state.showSolution ? '' : ' class="hidden"') + '>' + buildSolutionCardHtml() + '</div>' +
           '<div class="lab-split">' +
             '<div class="card editor-card">' +
               '<div class="editor-toolbar">' +
@@ -786,9 +1115,7 @@
                   '<button type="button" class="btn btn-primary" id="btn-run-judge"' + (state.running ? ' disabled' : '') + '>' +
                     (state.running ? '⏳ 编译评测中…' : '▶ 编译并评测本关') +
                   '</button>' +
-                  (srv.online
-                    ? '<label class="checkbox-label" title="勾选后评测时会同步写回硬盘上的 labs 目录对应 todo.cpp"><input type="checkbox" id="chk-save-disk"' + (state.saveToDisk ? ' checked' : '') + ' /> 💾 同步保存到 labs</label>'
-                    : '') +
+                  '<span id="lab-save-disk-slot"' + (srv.online ? '' : ' class="hidden"') + '>' + saveDiskMarkup + '</span>' +
                 '</div>' +
                 '<div class="editor-toolbar-right">' +
                   '<button type="button" class="btn btn-sm btn-soft" id="btn-pure-scratch" title="清空函数体引导注释与占位框架，仅保留结构体与 main() 测试套进行盲写练习">🔥 纯手搓练习</button>' +
@@ -798,14 +1125,12 @@
                   '<button type="button" class="btn btn-sm" id="btn-dl-lab" title="下载为 lab' + escapeHtml(curLab.id) + '_todo.cpp">⬇ 下载</button>' +
                 '</div>' +
               '</div>' +
-              '<div class="code-editor-wrap">' +
-                '<pre class="code-gutter" id="lab-gutter" aria-hidden="true"></pre>' +
-                '<textarea class="code-textarea" id="lab-editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>' +
-              '</div>' +
-              '<div class="editor-statusbar">' +
-                '<span>labs/' + escapeHtml(curLab.folder || '') + '/lab' + escapeHtml(curLab.id) + '_todo.cpp · Tab=4空格 · Ctrl+Enter 评测</span>' +
-                '<span id="lab-save-status">✓ 已载入</span>' +
-              '</div>' +
+              renderEditorMarkup({
+                wrapClass: 'code-editor-wrap',
+                value: codeVal,
+                ariaLabel: 'Lab ' + curLab.id + ' C++ 代码编辑器'
+              }) +
+              renderStatusBarHtml(statusLeft) +
             '</div>' +
             '<div class="card output-card" id="lab-output-panel">' +
               ((!srv.online || !srv.gpp) ? renderOfflineGuide(curLab, 'lab', srv) : '') +
@@ -815,14 +1140,94 @@
         '</section>' +
       '</div>';
 
-    var editorEl = containerEl.querySelector('#lab-editor');
-    var gutterEl = containerEl.querySelector('#lab-gutter');
-    var statusEl = containerEl.querySelector('#lab-save-status');
-    editorEl.value = codeVal;
+    function flushLabDraft() {
+      localStorage.setItem(DRAFT_PREFIX + curLab.id, getEditorValue(containerEl));
+    }
+
+    function updateLabOutputInPlace() {
+      if (!isStillMounted(token, containerEl)) return;
+      var curSrv = getServerStatus();
+      var btnRunEl = containerEl.querySelector('#btn-run-judge');
+      if (btnRunEl) {
+        btnRunEl.disabled = !!state.running;
+        btnRunEl.textContent = state.running ? '⏳ 编译评测中…' : '▶ 编译并评测本关';
+      }
+      var panelEl = containerEl.querySelector('#lab-output-panel');
+      if (panelEl) {
+        panelEl.innerHTML =
+          ((!curSrv.online || !curSrv.gpp) ? renderOfflineGuide(curLab, 'lab', curSrv) : '') +
+          renderJudgeResult(state.lastJudgeResult, curLab);
+        bindOfflineGuideEvents(panelEl, curLab, 'lab', containerEl, token, flushLabDraft);
+      }
+      refreshCompletionBadges(containerEl);
+    }
+
+    function bindLabHintsSlot() {
+      var slot = containerEl.querySelector('#lab-hints-slot');
+      if (!slot) return;
+      var btnClose = slot.querySelector('#btn-close-hints');
+      if (btnClose) {
+        btnClose.addEventListener('click', function () {
+          state.showHints = false;
+          updateHintsSlotInPlace();
+        });
+      }
+    }
+
+    function updateHintsSlotInPlace() {
+      var slot = containerEl.querySelector('#lab-hints-slot');
+      var btnToggle = containerEl.querySelector('#btn-toggle-hints');
+      if (btnToggle) btnToggle.classList.toggle('btn-soft', !!state.showHints);
+      if (!slot) return;
+      slot.classList.toggle('hidden', !state.showHints);
+      slot.innerHTML = buildHintsCardHtml();
+      bindLabHintsSlot();
+    }
+
+    function bindLabSolutionSlot() {
+      var slot = containerEl.querySelector('#lab-solution-slot');
+      if (!slot) return;
+      var btnClose = slot.querySelector('#btn-close-solution');
+      if (btnClose) {
+        btnClose.addEventListener('click', function () {
+          state.showSolution = false;
+          updateSolutionSlotInPlace();
+        });
+      }
+      var btnApply = slot.querySelector('#btn-apply-solution');
+      if (btnApply) {
+        btnApply.addEventListener('click', function () {
+          if (confirm('确定将参考答案填入当前编辑器？（会覆盖你当前的草稿）')) {
+            var solCode = curLab.solutionCode || '';
+            localStorage.setItem(DRAFT_PREFIX + curLab.id, solCode);
+            state.lastJudgeResult = null;
+            setEditorValue(solCode, containerEl, '✓ 已填入参考答案');
+            updateLabOutputInPlace();
+            notify('已填入参考答案，现在可以点击「编译并评测」验证！', 'info');
+          }
+        });
+      }
+      slot.querySelectorAll('.md-copy-btn').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var c = decodeURIComponent(b.getAttribute('data-copy-code') || '');
+          copyText(c).then(function () { notify('代码已复制', 'success'); });
+        });
+      });
+    }
+
+    function updateSolutionSlotInPlace() {
+      var slot = containerEl.querySelector('#lab-solution-slot');
+      var btnToggle = containerEl.querySelector('#btn-toggle-solution');
+      if (btnToggle) btnToggle.classList.toggle('btn-soft', !!state.showSolution);
+      if (!slot) return;
+      slot.classList.toggle('hidden', !state.showSolution);
+      slot.innerHTML = buildSolutionCardHtml();
+      bindLabSolutionSlot();
+    }
 
     function runJudge() {
       var curSrv = getServerStatus();
-      var code = editorEl.value;
+      var code = getEditorValue(containerEl);
       localStorage.setItem(DRAFT_PREFIX + curLab.id, code);
       if (!curSrv.online || !curSrv.gpp) {
         if (curSrv.mode === 'tauri' || curSrv.online) {
@@ -835,46 +1240,58 @@
       if (state.running) return;
       state.running = true;
       state.lastJudgeResult = { loading: true };
-      render(containerEl, token);
+      updateLabOutputInPlace();
 
+      var targetLabId = curLab.id;
       var judgePromise = (global.DSBackend && typeof global.DSBackend.judgeLab === 'function')
-        ? global.DSBackend.judgeLab({ labId: curLab.id, code: code, saveToDisk: !!state.saveToDisk })
+        ? global.DSBackend.judgeLab({ labId: targetLabId, code: code, saveToDisk: !!state.saveToDisk })
         : Promise.reject(new Error('后端桥接未就绪'));
 
       judgePromise
         .then(function (data) {
           state.running = false;
-          state.lastJudgeResult = data;
           if (data && (data.ok || (data.compileOk && data.total > 0 && data.passed === data.total))) {
             var passRes = (global.DSGamify && typeof global.DSGamify.markLabPassed === 'function')
-              ? global.DSGamify.markLabPassed(curLab.id)
+              ? global.DSGamify.markLabPassed(targetLabId)
               : null;
             if (!passRes || !passRes.newlyPassed) {
               if (global.DSGamify && typeof global.DSGamify.celebrate === 'function') {
-                global.DSGamify.celebrate('🎉 Lab ' + curLab.id + ' 再次全绿通关！');
+                global.DSGamify.celebrate('🎉 Lab ' + targetLabId + ' 再次全绿通关！');
               } else if (global.DSApp && typeof global.DSApp.celebrate === 'function') {
                 global.DSApp.celebrate();
               }
             }
           }
-          if (isStillMounted(token, containerEl)) render(containerEl, token);
+          if (isStillMounted(token, containerEl) && state.mode === 'labs') {
+            if (state.labId === targetLabId) {
+              state.lastJudgeResult = data;
+              updateLabOutputInPlace();
+            } else {
+              refreshCompletionBadges(containerEl);
+            }
+          }
         })
         .catch(function (err) {
           state.running = false;
-          state.lastJudgeResult = { error: String(err && err.message ? err.message : err) };
-          if (isStillMounted(token, containerEl)) render(containerEl, token);
+          if (isStillMounted(token, containerEl) && state.mode === 'labs' && state.labId === targetLabId) {
+            state.lastJudgeResult = { error: String(err && err.message ? err.message : err) };
+            updateLabOutputInPlace();
+          }
         });
     }
 
-    function flushLabDraft() {
-      if (editorEl) localStorage.setItem(DRAFT_PREFIX + curLab.id, editorEl.value);
-    }
+    mountLabEditor(containerEl, {
+      value: codeVal,
+      onSave: function (val) {
+        localStorage.setItem(DRAFT_PREFIX + curLab.id, val);
+      },
+      onRunShortcut: runJudge
+    });
 
-    bindEditorBehavior(editorEl, gutterEl, statusEl, function (val) {
-      localStorage.setItem(DRAFT_PREFIX + curLab.id, val);
-    }, runJudge);
-
-    bindCommonEvents(containerEl, curLab, editorEl, 'lab', token, flushLabDraft);
+    bindCommonEvents(containerEl, curLab, 'lab', token, flushLabDraft);
+    bindOfflineGuideEvents(containerEl.querySelector('#lab-output-panel'), curLab, 'lab', containerEl, token, flushLabDraft);
+    bindLabHintsSlot();
+    bindLabSolutionSlot();
 
     var btnRun = containerEl.querySelector('#btn-run-judge');
     if (btnRun) btnRun.addEventListener('click', runJudge);
@@ -888,32 +1305,23 @@
         var stripped = toPureScratchCode(curLab.todoCode || '');
         localStorage.setItem(DRAFT_PREFIX + curLab.id, stripped);
         state.lastJudgeResult = null;
+        setEditorValue(stripped, containerEl, '✓ 已切换纯手搓');
+        updateLabOutputInPlace();
         notify('🔥 已切换为纯手搓练习模式（移除引导注释与函数体，点「重置」可随时恢复挖空版）', 'info');
-        render(containerEl, token);
       });
     }
 
     var btnHints = containerEl.querySelector('#btn-toggle-hints');
-    if (btnHints) btnHints.addEventListener('click', function () { flushLabDraft(); state.showHints = !state.showHints; render(containerEl, token); });
-    var btnCloseHints = containerEl.querySelector('#btn-close-hints');
-    if (btnCloseHints) btnCloseHints.addEventListener('click', function () { flushLabDraft(); state.showHints = false; render(containerEl, token); });
+    if (btnHints) btnHints.addEventListener('click', function () {
+      state.showHints = !state.showHints;
+      updateHintsSlotInPlace();
+    });
 
     var btnSol = containerEl.querySelector('#btn-toggle-solution');
-    if (btnSol) btnSol.addEventListener('click', function () { flushLabDraft(); state.showSolution = !state.showSolution; render(containerEl, token); });
-    var btnCloseSol = containerEl.querySelector('#btn-close-solution');
-    if (btnCloseSol) btnCloseSol.addEventListener('click', function () { flushLabDraft(); state.showSolution = false; render(containerEl, token); });
-
-    var btnApplySol = containerEl.querySelector('#btn-apply-solution');
-    if (btnApplySol) {
-      btnApplySol.addEventListener('click', function () {
-        if (confirm('确定将参考答案填入当前编辑器？（会覆盖你当前的草稿）')) {
-          localStorage.setItem(DRAFT_PREFIX + curLab.id, curLab.solutionCode || '');
-          state.lastJudgeResult = null;
-          notify('已填入参考答案，现在可以点击「编译并评测」验证！', 'info');
-          render(containerEl, token);
-        }
-      });
-    }
+    if (btnSol) btnSol.addEventListener('click', function () {
+      state.showSolution = !state.showSolution;
+      updateSolutionSlotInPlace();
+    });
 
     var btnReset = containerEl.querySelector('#btn-reset-lab');
     if (btnReset) {
@@ -921,8 +1329,9 @@
         if (confirm('确定重置为初始 lab' + curLab.id + '_todo.cpp 挖空引导模板？')) {
           localStorage.removeItem(DRAFT_PREFIX + curLab.id);
           state.lastJudgeResult = null;
+          setEditorValue(curLab.todoCode || '', containerEl, '✓ 已恢复模板');
+          updateLabOutputInPlace();
           notify('已恢复原挖空引导模板', 'info');
-          render(containerEl, token);
         }
       });
     }
@@ -930,7 +1339,7 @@
     var btnDl = containerEl.querySelector('#btn-dl-lab');
     if (btnDl) {
       btnDl.addEventListener('click', function () {
-        downloadFile('lab' + curLab.id + '_todo.cpp', editorEl.value);
+        downloadFile('lab' + curLab.id + '_todo.cpp', getEditorValue(containerEl));
         notify('已下载 lab' + curLab.id + '_todo.cpp', 'success');
       });
     }
@@ -953,16 +1362,10 @@
     var btnToChap = containerEl.querySelector('#btn-lab-to-chapter');
     if (btnToChap) {
       btnToChap.addEventListener('click', function () {
+        flushLabDraft();
         global.DSApp.navigate('reader', { chapterId: curLab.chapterId });
       });
     }
-
-    containerEl.querySelectorAll('.md-copy-btn').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var c = decodeURIComponent(b.getAttribute('data-copy-code') || '');
-        copyText(c).then(function () { notify('代码已复制', 'success'); });
-      });
-    });
   }
 
   /* ========================================================================
@@ -984,30 +1387,7 @@
       state.ojCustomStdin = samples[0].input;
     }
 
-    var q = state.filterText.trim().toLowerCase();
-    var filtered = ojs.filter(function (p) {
-      if (state.ojChapterFilter !== 'all' && p.chapterId !== state.ojChapterFilter) return false;
-      if (state.ojDiffFilter !== 'all' && String(p.difficulty) !== state.ojDiffFilter) return false;
-      if (!q) return true;
-      return (p.id + ' ' + p.num + ' ' + p.title + ' ' + (p.summary || '') + ' ' + (p.tags || []).join(' ')).toLowerCase().indexOf(q) !== -1;
-    });
-
-    var listHtml = filtered.map(function (p) {
-      var ac = isOJPassed(p.id);
-      var draft = hasCustomOJDraft(p);
-      var ico = ac ? '✅' : (draft ? '🔧' : '⬜');
-      var numStr = '#' + String(p.num).padStart(2, '0');
-      return (
-        '<button type="button" class="lab-list-item' + (p.id === curProb.id ? ' active' : '') + '" data-select-oj="' + escapeHtml(p.id) + '">' +
-          '<span class="lab-item-icon">' + ico + '</span>' +
-          '<div class="lab-item-info">' +
-            '<div class="lab-item-title">' + numStr + ' ' + escapeHtml(p.title) + '</div>' +
-            '<div class="lab-item-sub">第 ' + escapeHtml(p.chapterId) + ' 章 · ' + '★'.repeat(p.difficulty || 1) + ' · ' + ((p.testCases && p.testCases.length) || 5) + ' 组用例</div>' +
-          '</div>' +
-        '</button>'
-      );
-    }).join('');
-
+    var listHtml = buildOJListHtml(ojs, curProb.id);
     var isAC = isOJPassed(curProb.id);
     var descHtml = global.DSRenderer
       ? global.DSRenderer.render(curProb.description || curProb.summary || '', { chapterId: null, enableSectionCheck: false })
@@ -1043,50 +1423,32 @@
       );
     }).join('');
 
-    var solRevealHtml = state.ojSolutionUnlocked
-      ? ('<div style="margin-top:10px;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
-            '<strong style="font-size:13px;">🔑 完整 C++11 参考实现</strong>' +
-            '<div style="display:flex;gap:6px;">' +
-              '<button type="button" class="btn btn-sm btn-soft" id="btn-oj-apply-sol">📥 填入编辑器</button>' +
-              '<button type="button" class="btn btn-sm" id="btn-oj-hide-sol">收起</button>' +
+    function buildOJSolutionHtml() {
+      if (state.ojSolutionUnlocked) {
+        return (
+          '<div style="margin-top:10px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+              '<strong style="font-size:13px;">🔑 完整 C++11 参考实现</strong>' +
+              '<div style="display:flex;gap:6px;">' +
+                '<button type="button" class="btn btn-sm btn-soft" id="btn-oj-apply-sol">📥 填入编辑器</button>' +
+                '<button type="button" class="btn btn-sm" id="btn-oj-hide-sol">收起</button>' +
+              '</div>' +
             '</div>' +
-          '</div>' +
-          '<div class="md-body">' +
-            (global.DSRenderer
-              ? global.DSRenderer.renderCodeBlockHtml(curProb.solutionCode || '', 'cpp')
-              : '<pre class="terminal-pre">' + escapeHtml(curProb.solutionCode || '') + '</pre>') +
-          '</div>' +
-        '</div>')
-      : '<div style="margin-top:10px;"><button type="button" class="btn btn-sm" id="btn-oj-unlock-sol">🔑 查看完整参考代码（需确认）</button></div>';
+            '<div class="md-body">' +
+              (global.DSRenderer
+                ? global.DSRenderer.renderCodeBlockHtml(curProb.solutionCode || '', 'cpp')
+                : '<pre class="terminal-pre">' + escapeHtml(curProb.solutionCode || '') + '</pre>') +
+            '</div>' +
+          '</div>'
+        );
+      }
+      return '<div style="margin-top:10px;"><button type="button" class="btn btn-sm" id="btn-oj-unlock-sol">🔑 查看完整参考代码（需确认）</button></div>';
+    }
 
     var tcTotal = Array.isArray(curProb.testCases) ? curProb.testCases.length : 5;
     var codeVal = getOJDraft(curProb);
-
-    var panelBodyHtml = '';
-    if (state.ojPanelTab === 'judge') {
-      panelBodyHtml =
-        ((!srv.online || !srv.gpp) ? renderOfflineGuide(curProb, 'oj', srv) : '') +
-        renderOJJudgeResult(state.lastOJResult, curProb);
-    } else {
-      panelBodyHtml =
-        ((!srv.online || !srv.gpp) ? renderOfflineGuide(curProb, 'oj', srv) : '') +
-        '<div>' +
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">' +
-            '<span style="font-size:12px;font-weight:700;color:var(--text-sub);">自定义标准输入 (stdin)</span>' +
-            '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-              samples.map(function (_, idx) {
-                return '<button type="button" class="btn btn-sm" data-oj-fill-sample="' + idx + '">填入样例 ' + (idx + 1) + '</button>';
-              }).join('') +
-              '<button type="button" class="btn btn-sm btn-primary" id="btn-oj-run-custom"' + (state.running ? ' disabled' : '') + '>' +
-                (state.running ? '⏳ 运行中…' : '▶ 自测运行') +
-              '</button>' +
-            '</div>' +
-          '</div>' +
-          '<textarea id="oj-stdin-input" class="stdin-textarea" placeholder="在此输入自定义测试数据，或点击上方「填入样例」…">' + escapeHtml(state.ojCustomStdin) + '</textarea>' +
-        '</div>' +
-        renderDemoResult(state.lastOJCustomResult, '自测运行输出区');
-    }
+    var panelBodyHtml = buildOJPanelBodyHtml(curProb, srv);
+    var statusLeft = escapeHtml(curProb.id) + '.cpp (C++11 ACM 标准 I/O) · Ctrl+Enter 运行/评测';
 
     containerEl.innerHTML =
       topBarHtml +
@@ -1109,7 +1471,7 @@
               '</select>' +
             '</div>' +
           '</div>' +
-          '<div class="lab-list-scroll">' + (listHtml || '<div style="padding:16px;font-size:12.5px;color:var(--text-muted);">无匹配题目</div>') + '</div>' +
+          '<div class="lab-list-scroll">' + listHtml + '</div>' +
         '</aside>' +
         '<div class="oj-workspace">' +
           '<article class="card oj-statement-card">' +
@@ -1119,7 +1481,7 @@
                   '<span class="badge badge-blue">#' + String(curProb.num).padStart(2, '0') + '</span>' +
                   '<span class="badge">第 ' + escapeHtml(curProb.chapterId) + ' 章</span>' +
                   renderDifficultyStars(curProb.difficulty) +
-                  '<span class="badge ' + (isAC ? 'badge-green' : 'badge-amber') + '">' + (isAC ? '✅ 已 AC' : '🔥 待挑战') + '</span>' +
+                  '<span id="oj-pass-badge" class="badge ' + (isAC ? 'badge-green' : 'badge-amber') + '">' + (isAC ? '✅ 已 AC' : '🔥 待挑战') + '</span>' +
                 '</div>' +
                 '<h2 class="oj-stmt-title">' + escapeHtml(curProb.title) + '</h2>' +
                 '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">' +
@@ -1144,7 +1506,7 @@
             samplesHtml +
             '<div class="oj-section-label">💡 提示与参考</div>' +
             hintsBlockHtml +
-            solRevealHtml +
+            '<div id="oj-sol-slot">' + buildOJSolutionHtml() + '</div>' +
           '</article>' +
           '<div class="oj-ide-col">' +
             '<div class="card editor-card">' +
@@ -1160,14 +1522,12 @@
                   '<button type="button" class="btn btn-sm" id="btn-oj-dl">⬇ 下载 .cpp</button>' +
                 '</div>' +
               '</div>' +
-              '<div class="code-editor-wrap oj-editor-wrap">' +
-                '<pre class="code-gutter" id="lab-gutter" aria-hidden="true"></pre>' +
-                '<textarea class="code-textarea" id="lab-editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>' +
-              '</div>' +
-              '<div class="editor-statusbar">' +
-                '<span>' + escapeHtml(curProb.id) + '.cpp (C++11 ACM 标准 I/O) · Tab=4空格 · Ctrl+Enter 提交</span>' +
-                '<span id="lab-save-status">✓ 已载入</span>' +
-              '</div>' +
+              renderEditorMarkup({
+                wrapClass: 'code-editor-wrap oj-editor-wrap',
+                value: codeVal,
+                ariaLabel: curProb.id + ' C++ 代码编辑器'
+              }) +
+              renderStatusBarHtml(statusLeft) +
             '</div>' +
             '<div class="card oj-panel-card">' +
               '<div class="oj-panel-tabs">' +
@@ -1175,9 +1535,11 @@
                   '<button type="button" class="oj-panel-tab' + (state.ojPanelTab === 'judge' ? ' active' : '') + '" data-oj-tab="judge">🚀 提交评测（' + tcTotal + ' 组用例）</button>' +
                   '<button type="button" class="oj-panel-tab' + (state.ojPanelTab === 'custom' ? ' active' : '') + '" data-oj-tab="custom">🧪 自定义输入自测</button>' +
                 '</div>' +
-                (state.lastOJResult && state.lastOJResult.verdict
-                  ? '<span class="verdict-pill verdict-' + escapeHtml(state.lastOJResult.verdict) + '">' + escapeHtml(state.lastOJResult.verdict) + ' ' + (state.lastOJResult.passed || 0) + '/' + (state.lastOJResult.total || tcTotal) + '</span>'
-                  : '') +
+                '<span id="oj-verdict-slot">' +
+                  (state.lastOJResult && state.lastOJResult.verdict
+                    ? '<span class="verdict-pill verdict-' + escapeHtml(state.lastOJResult.verdict) + '">' + escapeHtml(state.lastOJResult.verdict) + ' ' + (state.lastOJResult.passed || 0) + '/' + (state.lastOJResult.total || tcTotal) + '</span>'
+                    : '') +
+                '</span>' +
               '</div>' +
               '<div class="oj-panel-body" id="oj-panel-body">' + panelBodyHtml + '</div>' +
             '</div>' +
@@ -1185,14 +1547,120 @@
         '</div>' +
       '</div>';
 
-    var editorEl = containerEl.querySelector('#lab-editor');
-    var gutterEl = containerEl.querySelector('#lab-gutter');
-    var statusEl = containerEl.querySelector('#lab-save-status');
-    editorEl.value = codeVal;
+    function flushOJDraft() {
+      localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, getEditorValue(containerEl));
+      var stEl = containerEl.querySelector('#oj-stdin-input');
+      if (stEl) state.ojCustomStdin = stEl.value;
+    }
+
+    function bindOJPanelBodyEvents() {
+      var panelBody = containerEl.querySelector('#oj-panel-body');
+      if (!panelBody) return;
+      var btnRunCustom = panelBody.querySelector('#btn-oj-run-custom');
+      if (btnRunCustom) btnRunCustom.addEventListener('click', runCustomTest);
+
+      var stdinInput = panelBody.querySelector('#oj-stdin-input');
+      if (stdinInput) {
+        stdinInput.addEventListener('input', function () { state.ojCustomStdin = stdinInput.value; });
+      }
+
+      panelBody.querySelectorAll('[data-oj-fill-sample]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var sp = samples[Number(b.getAttribute('data-oj-fill-sample'))];
+          if (sp) {
+            state.ojCustomStdin = sp.input || '';
+            state.ojPanelTab = 'custom';
+            updateOJPanelInPlace();
+            notify('已填入样例输入到自测框，点击「▶ 自测运行」即可验证！', 'info');
+          }
+        });
+      });
+
+      bindOfflineGuideEvents(panelBody, curProb, 'oj', containerEl, token, flushOJDraft);
+    }
+
+    function updateOJPanelInPlace() {
+      if (!isStillMounted(token, containerEl)) return;
+      var curSrv = getServerStatus();
+      var btnSub = containerEl.querySelector('#btn-oj-submit');
+      if (btnSub) {
+        btnSub.disabled = !!state.running;
+        btnSub.textContent = state.running ? '⏳ 评测中…' : ('🚀 提交评测 (' + tcTotal + '组)');
+      }
+      var btnQT = containerEl.querySelector('#btn-oj-quick-test');
+      if (btnQT) btnQT.disabled = !!state.running;
+
+      containerEl.querySelectorAll('[data-oj-tab]').forEach(function (t) {
+        t.classList.toggle('active', t.getAttribute('data-oj-tab') === state.ojPanelTab);
+      });
+
+      var verdictSlot = containerEl.querySelector('#oj-verdict-slot');
+      if (verdictSlot) {
+        verdictSlot.innerHTML = (state.lastOJResult && state.lastOJResult.verdict)
+          ? '<span class="verdict-pill verdict-' + escapeHtml(state.lastOJResult.verdict) + '">' + escapeHtml(state.lastOJResult.verdict) + ' ' + (state.lastOJResult.passed || 0) + '/' + (state.lastOJResult.total || tcTotal) + '</span>'
+          : '';
+      }
+
+      var panelBody = containerEl.querySelector('#oj-panel-body');
+      if (panelBody) {
+        var existingStdin = panelBody.querySelector('#oj-stdin-input');
+        if (existingStdin) state.ojCustomStdin = existingStdin.value;
+        panelBody.innerHTML = buildOJPanelBodyHtml(curProb, curSrv);
+        bindOJPanelBodyEvents();
+      }
+      refreshCompletionBadges(containerEl);
+    }
+
+    function bindOJSolutionSlot() {
+      var slot = containerEl.querySelector('#oj-sol-slot');
+      if (!slot) return;
+      var btnUnlock = slot.querySelector('#btn-oj-unlock-sol');
+      if (btnUnlock) {
+        btnUnlock.addEventListener('click', function () {
+          if (confirm('建议先独立思考或查看上方两条提示，确定展开完整参考代码吗？')) {
+            state.ojSolutionUnlocked = true;
+            updateOJSolutionSlotInPlace();
+          }
+        });
+      }
+      var btnHideSol = slot.querySelector('#btn-oj-hide-sol');
+      if (btnHideSol) {
+        btnHideSol.addEventListener('click', function () {
+          state.ojSolutionUnlocked = false;
+          updateOJSolutionSlotInPlace();
+        });
+      }
+      var btnApplySol = slot.querySelector('#btn-oj-apply-sol');
+      if (btnApplySol) {
+        btnApplySol.addEventListener('click', function () {
+          if (confirm('确定将参考代码填入编辑器？（会覆盖当前草稿）')) {
+            var solCode = curProb.solutionCode || '';
+            localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, solCode);
+            state.lastOJResult = null;
+            setEditorValue(solCode, containerEl, '✓ 已填入参考代码');
+            updateOJPanelInPlace();
+            notify('已填入参考代码，点击「🚀 提交评测」可验证 AC！', 'info');
+          }
+        });
+      }
+      slot.querySelectorAll('.md-copy-btn').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var c = decodeURIComponent(b.getAttribute('data-copy-code') || '');
+          copyText(c).then(function () { notify('代码已复制', 'success'); });
+        });
+      });
+    }
+
+    function updateOJSolutionSlotInPlace() {
+      var slot = containerEl.querySelector('#oj-sol-slot');
+      if (!slot) return;
+      slot.innerHTML = buildOJSolutionHtml();
+      bindOJSolutionSlot();
+    }
 
     function submitOJ() {
       var curSrv = getServerStatus();
-      var code = editorEl.value;
+      var code = getEditorValue(containerEl);
       localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, code);
       state.ojPanelTab = 'judge';
       if (!curSrv.online || !curSrv.gpp) {
@@ -1201,17 +1669,19 @@
         } else {
           notify('当前为离线模式，请运行桌面端或双击「启动学习网站.vbs」解锁全手搓真编译评测！', 'warn');
         }
-        render(containerEl, token);
+        updateOJPanelInPlace();
         return;
       }
       if (state.running) return;
       state.running = true;
       state.lastOJResult = { loading: true };
-      render(containerEl, token);
+      updateOJPanelInPlace();
 
+      var targetProbId = curProb.id;
+      var targetProbTitle = curProb.title;
       var p = (global.DSBackend && typeof global.DSBackend.judgeOJ === 'function')
         ? global.DSBackend.judgeOJ({
-            problemId: curProb.id,
+            problemId: targetProbId,
             code: code,
             testCases: curProb.testCases || []
           })
@@ -1219,91 +1689,95 @@
 
       p.then(function (data) {
         state.running = false;
-        state.lastOJResult = data;
         if (data && (data.ok || data.verdict === 'AC')) {
           var acRes = (global.DSGamify && typeof global.DSGamify.markOJPassed === 'function')
-            ? global.DSGamify.markOJPassed(curProb.id)
+            ? global.DSGamify.markOJPassed(targetProbId)
             : null;
           if (!acRes || !acRes.newlyPassed) {
             if (global.DSGamify && typeof global.DSGamify.celebrate === 'function') {
-              global.DSGamify.celebrate('🔥 ' + curProb.title + ' 再次 AC！');
+              global.DSGamify.celebrate('🔥 ' + targetProbTitle + ' 再次 AC！');
             } else if (global.DSApp && typeof global.DSApp.celebrate === 'function') {
               global.DSApp.celebrate();
             }
           }
         }
-        if (isStillMounted(token, containerEl)) render(containerEl, token);
+        if (isStillMounted(token, containerEl) && state.mode === 'oj') {
+          if (state.ojId === targetProbId) {
+            state.lastOJResult = data;
+            updateOJPanelInPlace();
+          } else {
+            refreshCompletionBadges(containerEl);
+          }
+        }
       }).catch(function (err) {
         state.running = false;
-        state.lastOJResult = { error: String(err && err.message ? err.message : err) };
-        if (isStillMounted(token, containerEl)) render(containerEl, token);
+        if (isStillMounted(token, containerEl) && state.mode === 'oj' && state.ojId === targetProbId) {
+          state.lastOJResult = { error: String(err && err.message ? err.message : err) };
+          updateOJPanelInPlace();
+        }
       });
     }
 
     function runCustomTest() {
       var curSrv = getServerStatus();
-      var code = editorEl.value;
+      var code = getEditorValue(containerEl);
       localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, code);
       var stdinEl = containerEl.querySelector('#oj-stdin-input');
       if (stdinEl) state.ojCustomStdin = stdinEl.value;
       state.ojPanelTab = 'custom';
       if (!curSrv.online || !curSrv.gpp) {
         notify('当前未连接本地 g++ 引擎，无法在线自测运行，可下载 .cpp 本地编译！', 'warn');
-        render(containerEl, token);
+        updateOJPanelInPlace();
         return;
       }
       if (state.running) return;
       state.running = true;
       state.lastOJCustomResult = { loading: true };
-      render(containerEl, token);
+      updateOJPanelInPlace();
 
+      var targetProbId = curProb.id;
       var p = (global.DSBackend && typeof global.DSBackend.runDemo === 'function')
         ? global.DSBackend.runDemo(code, state.ojCustomStdin)
         : Promise.reject(new Error('DSBackend.runDemo 未就绪'));
 
       p.then(function (data) {
         state.running = false;
-        state.lastOJCustomResult = data;
-        if (isStillMounted(token, containerEl)) render(containerEl, token);
+        if (isStillMounted(token, containerEl) && state.mode === 'oj' && state.ojId === targetProbId) {
+          state.lastOJCustomResult = data;
+          updateOJPanelInPlace();
+        }
       }).catch(function (err) {
         state.running = false;
-        state.lastOJCustomResult = { error: String(err && err.message ? err.message : err) };
-        if (isStillMounted(token, containerEl)) render(containerEl, token);
+        if (isStillMounted(token, containerEl) && state.mode === 'oj' && state.ojId === targetProbId) {
+          state.lastOJCustomResult = { error: String(err && err.message ? err.message : err) };
+          updateOJPanelInPlace();
+        }
       });
     }
 
-    function flushOJDraft() {
-      if (editorEl) localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, editorEl.value);
-      var stEl = containerEl.querySelector('#oj-stdin-input');
-      if (stEl) state.ojCustomStdin = stEl.value;
-    }
-
-    bindEditorBehavior(editorEl, gutterEl, statusEl, function (val) {
-      localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, val);
-    }, submitOJ);
-
-    bindCommonEvents(containerEl, curProb, editorEl, 'oj', token, flushOJDraft);
-
-    // OJ 题目切换
-    containerEl.querySelectorAll('[data-select-oj]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        flushOJDraft();
-        var nextId = btn.getAttribute('data-select-oj');
-        state.ojId = nextId;
-        state.lastOJResult = null;
-        state.lastOJCustomResult = null;
-        state.ojSolutionUnlocked = false;
-        var nextProb = ojs.find(function (p) { return p.id === nextId; });
-        state.ojCustomStdin = (nextProb && nextProb.samples && nextProb.samples[0]) ? (nextProb.samples[0].input || '') : '';
-        render(containerEl, token);
-      });
+    mountLabEditor(containerEl, {
+      value: codeVal,
+      onSave: function (val) {
+        localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, val);
+      },
+      onRunShortcut: submitOJ
     });
 
-    // 章节/难度筛选
+    bindCommonEvents(containerEl, curProb, 'oj', token, flushOJDraft);
+    bindOJPanelBodyEvents();
+    bindOJSolutionSlot();
+
+    // 章节/难度筛选（就地更新列表，不销毁编辑器）
     var chapSel = containerEl.querySelector('#oj-chap-filter');
-    if (chapSel) chapSel.addEventListener('change', function () { flushOJDraft(); state.ojChapterFilter = chapSel.value; render(containerEl, token); });
+    if (chapSel) chapSel.addEventListener('change', function () {
+      state.ojChapterFilter = chapSel.value;
+      updateSidebarListInPlace(containerEl, 'oj', token, flushOJDraft);
+    });
     var diffSel = containerEl.querySelector('#oj-diff-filter');
-    if (diffSel) diffSel.addEventListener('change', function () { flushOJDraft(); state.ojDiffFilter = diffSel.value; render(containerEl, token); });
+    if (diffSel) diffSel.addEventListener('change', function () {
+      state.ojDiffFilter = diffSel.value;
+      updateSidebarListInPlace(containerEl, 'oj', token, flushOJDraft);
+    });
 
     // OJ 收藏按钮
     var btnOJB = containerEl.querySelector('#btn-oj-bookmark');
@@ -1321,76 +1795,51 @@
       });
     }
 
-    // 专注编码切换
+    // 专注编码切换（就地切换布局类，不销毁编辑器）
     var btnFocus = containerEl.querySelector('#btn-oj-focus');
-    if (btnFocus) btnFocus.addEventListener('click', function () { flushOJDraft(); state.ojFocusCoding = !state.ojFocusCoding; render(containerEl, token); });
+    if (btnFocus) btnFocus.addEventListener('click', function () {
+      state.ojFocusCoding = !state.ojFocusCoding;
+      var layoutEl = containerEl.querySelector('.oj-layout');
+      if (layoutEl) layoutEl.classList.toggle('focus-coding', state.ojFocusCoding);
+      btnFocus.classList.toggle('btn-soft', state.ojFocusCoding);
+      btnFocus.textContent = state.ojFocusCoding ? '📐 显示题单' : '⤢ 专注编码';
+      if (activeEditorController) activeEditorController.sync();
+    });
 
     var btnChap = containerEl.querySelector('#btn-oj-to-chapter');
     if (btnChap) btnChap.addEventListener('click', function () { flushOJDraft(); global.DSApp.navigate('reader', { chapterId: curProb.chapterId }); });
 
-    // 样例复制 & 填入自测框
-    containerEl.querySelectorAll('[data-oj-copy-sample]').forEach(function (b) {
+    // 样例复制 & 填入自测框（题干区）
+    containerEl.querySelectorAll('.oj-statement-card [data-oj-copy-sample]').forEach(function (b) {
       b.addEventListener('click', function () {
         var sp = samples[Number(b.getAttribute('data-oj-copy-sample'))];
         if (sp) copyText(sp.input || '').then(function () { notify('已复制样例输入', 'success'); });
       });
     });
-    containerEl.querySelectorAll('[data-oj-fill-sample]').forEach(function (b) {
+    containerEl.querySelectorAll('.oj-statement-card [data-oj-fill-sample]').forEach(function (b) {
       b.addEventListener('click', function () {
-        flushOJDraft();
         var sp = samples[Number(b.getAttribute('data-oj-fill-sample'))];
         if (sp) {
           state.ojCustomStdin = sp.input || '';
           state.ojPanelTab = 'custom';
+          updateOJPanelInPlace();
           notify('已填入样例输入到自测框，点击「▶ 自测运行」即可验证！', 'info');
-          render(containerEl, token);
         }
       });
     });
-
-    // 参考代码解锁/填入/收起
-    var btnUnlock = containerEl.querySelector('#btn-oj-unlock-sol');
-    if (btnUnlock) {
-      btnUnlock.addEventListener('click', function () {
-        if (confirm('建议先独立思考或查看上方两条提示，确定展开完整参考代码吗？')) {
-          flushOJDraft();
-          state.ojSolutionUnlocked = true;
-          render(containerEl, token);
-        }
-      });
-    }
-    var btnHideSol = containerEl.querySelector('#btn-oj-hide-sol');
-    if (btnHideSol) btnHideSol.addEventListener('click', function () { flushOJDraft(); state.ojSolutionUnlocked = false; render(containerEl, token); });
-    var btnApplySol = containerEl.querySelector('#btn-oj-apply-sol');
-    if (btnApplySol) {
-      btnApplySol.addEventListener('click', function () {
-        if (confirm('确定将参考代码填入编辑器？（会覆盖当前草稿）')) {
-          localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, curProb.solutionCode || '');
-          state.lastOJResult = null;
-          notify('已填入参考代码，点击「🚀 提交评测」可验证 AC！', 'info');
-          render(containerEl, token);
-        }
-      });
-    }
 
     // 编辑器按钮 & 底部双标签
     var btnSubmit = containerEl.querySelector('#btn-oj-submit');
     if (btnSubmit) btnSubmit.addEventListener('click', submitOJ);
     var btnQuickTest = containerEl.querySelector('#btn-oj-quick-test');
     if (btnQuickTest) btnQuickTest.addEventListener('click', runCustomTest);
-    var btnRunCustom = containerEl.querySelector('#btn-oj-run-custom');
-    if (btnRunCustom) btnRunCustom.addEventListener('click', runCustomTest);
-
-    var stdinInput = containerEl.querySelector('#oj-stdin-input');
-    if (stdinInput) {
-      stdinInput.addEventListener('input', function () { state.ojCustomStdin = stdinInput.value; });
-    }
 
     containerEl.querySelectorAll('[data-oj-tab]').forEach(function (t) {
       t.addEventListener('click', function () {
-        flushOJDraft();
-        state.ojPanelTab = t.getAttribute('data-oj-tab');
-        render(containerEl, token);
+        var nextTab = t.getAttribute('data-oj-tab');
+        if (nextTab === state.ojPanelTab) return;
+        state.ojPanelTab = nextTab;
+        updateOJPanelInPlace();
       });
     });
 
@@ -1400,20 +1849,21 @@
         if (confirm('确定重置为空白 main() 起步模板？')) {
           localStorage.removeItem(OJ_DRAFT_PREFIX + curProb.id);
           state.lastOJResult = null;
+          setEditorValue(curProb.starterCode || '', containerEl, '✓ 已重置模板');
+          updateOJPanelInPlace();
           notify('已重置为空白模板', 'info');
-          render(containerEl, token);
         }
       });
     }
     var btnDl = containerEl.querySelector('#btn-oj-dl');
     if (btnDl) {
       btnDl.addEventListener('click', function () {
-        downloadFile(curProb.id + '_solution.cpp', editorEl.value);
+        downloadFile(curProb.id + '_solution.cpp', getEditorValue(containerEl));
         notify('已下载 ' + curProb.id + '_solution.cpp', 'success');
       });
     }
 
-    containerEl.querySelectorAll('.md-copy-btn').forEach(function (b) {
+    containerEl.querySelectorAll('.oj-statement-card .md-copy-btn').forEach(function (b) {
       b.addEventListener('click', function () {
         var c = decodeURIComponent(b.getAttribute('data-copy-code') || '');
         copyText(c).then(function () { notify('代码已复制', 'success'); });
@@ -1432,25 +1882,10 @@
     }
     state.demoFilename = curDemo.filename;
 
-    var q = state.filterText.trim().toLowerCase();
-    var filteredDemos = demos.filter(function (d) {
-      if (!q) return true;
-      return (d.filename + ' ' + (d.title || '') + ' ' + (d.chapterId || '')).toLowerCase().indexOf(q) !== -1;
-    });
-
-    var listHtml = filteredDemos.map(function (d) {
-      return (
-        '<button type="button" class="lab-list-item' + (d.filename === curDemo.filename ? ' active' : '') + '" data-select-demo="' + escapeHtml(d.filename) + '">' +
-          '<span class="lab-item-icon">📄</span>' +
-          '<div class="lab-item-info">' +
-            '<div class="lab-item-title">' + escapeHtml(d.title || d.filename) + '</div>' +
-            '<div class="lab-item-sub">' + escapeHtml(d.filename) + '</div>' +
-          '</div>' +
-        '</button>'
-      );
-    }).join('');
-
+    var listHtml = buildDemosListHtml(demos, curDemo.filename);
     var codeVal = getDemoDraft(curDemo);
+    var showOffline = !srv.online || !srv.gpp;
+    var statusLeft = 'code/' + escapeHtml(curDemo.filename) + ' · Ctrl+Enter 运行示例';
 
     containerEl.innerHTML =
       topBarHtml +
@@ -1459,7 +1894,7 @@
           '<div class="lab-list-head">' +
             '<input id="lab-filter-input" class="lab-filter-input" type="text" placeholder="🔍 搜索 30 个演示程序…" value="' + escapeHtml(state.filterText) + '" />' +
           '</div>' +
-          '<div class="lab-list-scroll">' + (listHtml || '<div style="padding:16px;font-size:12.5px;color:var(--text-muted);">无匹配演示</div>') + '</div>' +
+          '<div class="lab-list-scroll">' + listHtml + '</div>' +
         '</aside>' +
         '<section class="lab-workspace">' +
           '<div class="card lab-header-card">' +
@@ -1491,40 +1926,61 @@
                   '<button type="button" class="btn btn-sm" id="btn-dl-demo">⬇ 下载 .cpp</button>' +
                 '</div>' +
               '</div>' +
-              '<div class="code-editor-wrap">' +
-                '<pre class="code-gutter" id="lab-gutter" aria-hidden="true"></pre>' +
-                '<textarea class="code-textarea" id="lab-editor" spellcheck="false" autocomplete="off"></textarea>' +
-              '</div>' +
-              '<div class="editor-statusbar">' +
-                '<span>code/' + escapeHtml(curDemo.filename) + ' · Ctrl+Enter 直接运行</span>' +
-                '<span id="lab-save-status">✓ 已载入</span>' +
-              '</div>' +
+              renderEditorMarkup({
+                wrapClass: 'code-editor-wrap',
+                value: codeVal,
+                ariaLabel: curDemo.filename + ' C++ 代码编辑器'
+              }) +
+              renderStatusBarHtml(statusLeft) +
             '</div>' +
             '<div class="card output-card">' +
-              ((!srv.online || !srv.gpp) ? renderOfflineGuide(curDemo, 'demo', srv) : '') +
+              '<div id="demo-offline-slot"' + (showOffline ? '' : ' class="hidden"') + '>' +
+                (showOffline ? renderOfflineGuide(curDemo, 'demo', srv) : '') +
+              '</div>' +
               '<div>' +
                 '<div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:5px;">⌨️ 自定义标准输入 (stdin，可选)</div>' +
                 '<textarea id="demo-stdin-input" class="stdin-textarea" style="min-height:60px;" placeholder="若演示程序需要 cin 输入，可在此填入测试数据…">' + escapeHtml(state.demoCustomStdin) + '</textarea>' +
               '</div>' +
-              renderDemoResult(state.lastDemoResult, curDemo.title || curDemo.filename) +
+              '<div id="demo-result-slot">' + renderDemoResult(state.lastDemoResult, curDemo.title || curDemo.filename) + '</div>' +
             '</div>' +
           '</div>' +
         '</section>' +
       '</div>';
-
-    var editorEl = containerEl.querySelector('#lab-editor');
-    var gutterEl = containerEl.querySelector('#lab-gutter');
-    var statusEl = containerEl.querySelector('#lab-save-status');
-    editorEl.value = codeVal;
 
     var demoStdinEl = containerEl.querySelector('#demo-stdin-input');
     if (demoStdinEl) {
       demoStdinEl.addEventListener('input', function () { state.demoCustomStdin = demoStdinEl.value; });
     }
 
+    function flushDemoDraft() {
+      localStorage.setItem(DEMO_DRAFT_PREFIX + curDemo.filename, getEditorValue(containerEl));
+      if (demoStdinEl) state.demoCustomStdin = demoStdinEl.value;
+    }
+
+    function updateDemoOutputInPlace() {
+      if (!isStillMounted(token, containerEl)) return;
+      var curSrv = getServerStatus();
+      var btnRunEl = containerEl.querySelector('#btn-run-demo');
+      if (btnRunEl) {
+        btnRunEl.disabled = !!state.running;
+        btnRunEl.textContent = state.running ? '⏳ 编译运行中…' : '▶ 直接运行 (g++)';
+      }
+      var offSlot = containerEl.querySelector('#demo-offline-slot');
+      if (offSlot) {
+        var needOff = !curSrv.online || !curSrv.gpp;
+        offSlot.classList.toggle('hidden', !needOff);
+        offSlot.innerHTML = needOff ? renderOfflineGuide(curDemo, 'demo', curSrv) : '';
+        if (needOff) bindOfflineGuideEvents(offSlot, curDemo, 'demo', containerEl, token, flushDemoDraft);
+      }
+      var resSlot = containerEl.querySelector('#demo-result-slot');
+      if (resSlot) {
+        resSlot.innerHTML = renderDemoResult(state.lastDemoResult, curDemo.title || curDemo.filename);
+      }
+    }
+
     function runDemo() {
       var curSrv = getServerStatus();
-      var code = editorEl.value;
+      var code = getEditorValue(containerEl);
       localStorage.setItem(DEMO_DRAFT_PREFIX + curDemo.filename, code);
       if (demoStdinEl) state.demoCustomStdin = demoStdinEl.value;
       if (!curSrv.online || !curSrv.gpp) {
@@ -1538,8 +1994,9 @@
       if (state.running) return;
       state.running = true;
       state.lastDemoResult = { loading: true };
-      render(containerEl, token);
+      updateDemoOutputInPlace();
 
+      var targetFilename = curDemo.filename;
       var demoPromise = (global.DSBackend && typeof global.DSBackend.runDemo === 'function')
         ? global.DSBackend.runDemo(code, state.demoCustomStdin)
         : Promise.reject(new Error('后端桥接未就绪'));
@@ -1547,52 +2004,58 @@
       demoPromise
         .then(function (data) {
           state.running = false;
-          state.lastDemoResult = data;
-          if (isStillMounted(token, containerEl)) render(containerEl, token);
+          if (isStillMounted(token, containerEl) && state.mode === 'demos' && state.demoFilename === targetFilename) {
+            state.lastDemoResult = data;
+            updateDemoOutputInPlace();
+          }
         })
         .catch(function (err) {
           state.running = false;
-          state.lastDemoResult = { error: String(err && err.message ? err.message : err) };
-          if (isStillMounted(token, containerEl)) render(containerEl, token);
+          if (isStillMounted(token, containerEl) && state.mode === 'demos' && state.demoFilename === targetFilename) {
+            state.lastDemoResult = { error: String(err && err.message ? err.message : err) };
+            updateDemoOutputInPlace();
+          }
         });
     }
 
-    function flushDemoDraft() {
-      if (editorEl) localStorage.setItem(DEMO_DRAFT_PREFIX + curDemo.filename, editorEl.value);
-      if (demoStdinEl) state.demoCustomStdin = demoStdinEl.value;
-    }
+    mountLabEditor(containerEl, {
+      value: codeVal,
+      onSave: function (val) {
+        localStorage.setItem(DEMO_DRAFT_PREFIX + curDemo.filename, val);
+      },
+      onRunShortcut: runDemo
+    });
 
-    bindEditorBehavior(editorEl, gutterEl, statusEl, function (val) {
-      localStorage.setItem(DEMO_DRAFT_PREFIX + curDemo.filename, val);
-    }, runDemo);
-
-    bindCommonEvents(containerEl, curDemo, editorEl, 'demo', token, flushDemoDraft);
+    bindCommonEvents(containerEl, curDemo, 'demo', token, flushDemoDraft);
+    bindOfflineGuideEvents(containerEl.querySelector('#demo-offline-slot'), curDemo, 'demo', containerEl, token, flushDemoDraft);
 
     var btnRun = containerEl.querySelector('#btn-run-demo');
     if (btnRun) btnRun.addEventListener('click', runDemo);
     var btnCopy = containerEl.querySelector('#btn-copy-demo');
     if (btnCopy) btnCopy.addEventListener('click', function () {
-      copyText(editorEl.value).then(function () { notify('源码已复制', 'success'); });
+      copyText(getEditorValue(containerEl)).then(function () { notify('源码已复制', 'success'); });
     });
     var btnReset = containerEl.querySelector('#btn-reset-demo');
     if (btnReset) btnReset.addEventListener('click', function () {
       localStorage.removeItem(DEMO_DRAFT_PREFIX + curDemo.filename);
       state.lastDemoResult = null;
+      setEditorValue(curDemo.code || '', containerEl, '✓ 已恢复原版');
+      updateDemoOutputInPlace();
       notify('已恢复示例源码', 'info');
-      render(containerEl, token);
     });
     var btnDl = containerEl.querySelector('#btn-dl-demo');
     if (btnDl) btnDl.addEventListener('click', function () {
-      downloadFile(curDemo.filename, editorEl.value);
+      downloadFile(curDemo.filename, getEditorValue(containerEl));
       notify('已下载 ' + curDemo.filename, 'success');
     });
     var btnToChap = containerEl.querySelector('#btn-demo-to-chapter');
     if (btnToChap) btnToChap.addEventListener('click', function () {
+      flushDemoDraft();
       global.DSApp.navigate('reader', { chapterId: curDemo.chapterId });
     });
   }
 
-  function bindCommonEvents(containerEl, item, editorEl, kind, token, flushFn) {
+  function bindCommonEvents(containerEl, item, kind, token, flushFn) {
     function flush() { if (typeof flushFn === 'function') flushFn(); }
 
     containerEl.querySelectorAll('[data-lab-mode]').forEach(function (btn) {
@@ -1606,64 +2069,109 @@
 
     var filterInput = containerEl.querySelector('#lab-filter-input');
     if (filterInput) {
-      filterInput.addEventListener('input', function () {
-        flush();
+      var isFilterComposing = false;
+      filterInput.addEventListener('compositionstart', function () {
+        isFilterComposing = true;
+      });
+      filterInput.addEventListener('compositionend', function () {
+        isFilterComposing = false;
         state.filterText = filterInput.value;
-        var pos = filterInput.selectionStart;
-        render(containerEl, token);
-        var nextInput = containerEl.querySelector('#lab-filter-input');
-        if (nextInput) {
-          nextInput.focus();
-          nextInput.setSelectionRange(pos, pos);
+        updateSidebarListInPlace(containerEl, kind, token, flushFn);
+      });
+      filterInput.addEventListener('input', function (ev) {
+        if (isFilterComposing || (ev && ev.isComposing)) return;
+        state.filterText = filterInput.value;
+        updateSidebarListInPlace(containerEl, kind, token, flushFn);
+      });
+    }
+
+    bindSidebarSelectionEvents(containerEl.querySelector('.lab-list-scroll'), containerEl, token, flushFn);
+  }
+
+  function refreshServerStatus() {
+    var containerEl = activeContainer;
+    if (!containerEl || !containerEl.isConnected) return;
+    var token = activeMountToken;
+    var srv = getServerStatus();
+
+    var srvSlot = containerEl.querySelector('#lab-server-status-slot');
+    if (srvSlot) {
+      srvSlot.innerHTML = buildServerBadgeHtml(srv);
+    }
+
+    if (state.mode === 'labs') {
+      var curLab = getCurrentItemForKind('lab');
+      if (!curLab) return;
+      var saveDiskSlot = containerEl.querySelector('#lab-save-disk-slot');
+      if (saveDiskSlot) {
+        saveDiskSlot.classList.toggle('hidden', !srv.online);
+        saveDiskSlot.innerHTML = srv.online
+          ? '<label class="checkbox-label" title="勾选后评测时会同步写回硬盘上的 labs 目录对应 todo.cpp"><input type="checkbox" id="chk-save-disk"' + (state.saveToDisk ? ' checked' : '') + ' /> 💾 同步保存到 labs</label>'
+          : '';
+        var chkSave = saveDiskSlot.querySelector('#chk-save-disk');
+        if (chkSave) chkSave.addEventListener('change', function () { state.saveToDisk = chkSave.checked; });
+      }
+      var panelEl = containerEl.querySelector('#lab-output-panel');
+      if (panelEl) {
+        panelEl.innerHTML =
+          ((!srv.online || !srv.gpp) ? renderOfflineGuide(curLab, 'lab', srv) : '') +
+          renderJudgeResult(state.lastJudgeResult, curLab);
+        bindOfflineGuideEvents(panelEl, curLab, 'lab', containerEl, token, function () {
+          localStorage.setItem(DRAFT_PREFIX + curLab.id, getEditorValue(containerEl));
+        });
+      }
+    } else if (state.mode === 'oj') {
+      var curProb = getCurrentItemForKind('oj');
+      if (!curProb) return;
+      var ojPanelBody = containerEl.querySelector('#oj-panel-body');
+      if (ojPanelBody) {
+        var stdinInput = ojPanelBody.querySelector('#oj-stdin-input');
+        if (stdinInput) state.ojCustomStdin = stdinInput.value;
+        var flushOJ = function () {
+          localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, getEditorValue(containerEl));
+          var stEl = containerEl.querySelector('#oj-stdin-input');
+          if (stEl) state.ojCustomStdin = stEl.value;
+        };
+        if (state.ojPanelTab === 'judge') {
+          ojPanelBody.innerHTML = buildOJPanelBodyHtml(curProb, srv);
+          bindOfflineGuideEvents(ojPanelBody, curProb, 'oj', containerEl, token, flushOJ);
+        } else {
+          // Keep #oj-stdin-input intact if already present; only swap offline banner above it
+          var existingBanner = ojPanelBody.querySelector('.offline-banner');
+          var needOff = !srv.online || !srv.gpp;
+          if (!needOff && existingBanner) {
+            existingBanner.remove();
+          } else if (needOff && !existingBanner) {
+            ojPanelBody.insertAdjacentHTML('afterbegin', renderOfflineGuide(curProb, 'oj', srv));
+            bindOfflineGuideEvents(ojPanelBody, curProb, 'oj', containerEl, token, flushOJ);
+          } else if (needOff && existingBanner) {
+            existingBanner.outerHTML = renderOfflineGuide(curProb, 'oj', srv);
+            bindOfflineGuideEvents(ojPanelBody, curProb, 'oj', containerEl, token, flushOJ);
+          }
         }
-      });
-    }
-
-    containerEl.querySelectorAll('[data-select-lab]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        flush();
-        state.labId = btn.getAttribute('data-select-lab');
-        state.lastJudgeResult = null;
-        state.showHints = false;
-        state.showSolution = false;
-        render(containerEl, token);
-      });
-    });
-
-    containerEl.querySelectorAll('[data-select-demo]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        flush();
-        state.demoFilename = btn.getAttribute('data-select-demo');
-        state.lastDemoResult = null;
-        state.demoCustomStdin = '';
-        render(containerEl, token);
-      });
-    });
-
-    var btnOffDl = containerEl.querySelector('#btn-offline-download');
-    if (btnOffDl) {
-      btnOffDl.addEventListener('click', function () {
-        flush();
-        var fname = kind === 'demo' ? item.filename : (kind === 'oj' ? (item.id + '_solution.cpp') : ('lab' + item.id + '_todo.cpp'));
-        downloadFile(fname, editorEl.value);
-        notify('已下载 ' + fname, 'success');
-      });
-    }
-    var btnOffCmd = containerEl.querySelector('#btn-offline-copy-cmd');
-    if (btnOffCmd) {
-      btnOffCmd.addEventListener('click', function () {
-        var cmd = btnOffCmd.getAttribute('data-cmd');
-        copyText(cmd).then(function () { notify('命令已复制：' + cmd, 'success'); });
-      });
-    }
-    var btnRecheck = containerEl.querySelector('#btn-recheck-srv');
-    if (btnRecheck) {
-      btnRecheck.addEventListener('click', function () {
-        flush();
-        if (global.DSApp && typeof global.DSApp.checkServer === 'function') {
-          global.DSApp.checkServer(true).then(function () {
-            if (isStillMounted(token, containerEl)) render(containerEl, token);
+      }
+    } else if (state.mode === 'demos') {
+      var curDemo = getCurrentItemForKind('demo');
+      if (!curDemo) return;
+      var offSlot = containerEl.querySelector('#demo-offline-slot');
+      if (offSlot) {
+        var showOff = !srv.online || !srv.gpp;
+        offSlot.classList.toggle('hidden', !showOff);
+        offSlot.innerHTML = showOff ? renderOfflineGuide(curDemo, 'demo', srv) : '';
+        if (showOff) {
+          bindOfflineGuideEvents(offSlot, curDemo, 'demo', containerEl, token, function () {
+            localStorage.setItem(DEMO_DRAFT_PREFIX + curDemo.filename, getEditorValue(containerEl));
+            var dIn = containerEl.querySelector('#demo-stdin-input');
+            if (dIn) state.demoCustomStdin = dIn.value;
           });
+        }
+      }
+    }
+
+    if (srv.online || srv.mode === 'tauri') {
+      syncServerProgress().then(function () {
+        if (isStillMounted(token, containerEl)) {
+          refreshCompletionBadges(containerEl);
         }
       });
     }
@@ -1703,15 +2211,18 @@
       state.lastDemoResult = null;
     }
 
-    syncServerProgress().then(function () {
-      if (isStillMounted(token, containerEl)) render(containerEl, token);
-    });
     render(containerEl, token);
+    syncServerProgress().then(function () {
+      if (isStillMounted(token, containerEl)) {
+        refreshCompletionBadges(containerEl);
+      }
+    });
   }
 
   global.DSLabView = {
     mount: mount,
     unmount: unmount,
+    refreshServerStatus: refreshServerStatus,
     _toPureScratchCode: toPureScratchCode
   };
 })(window);

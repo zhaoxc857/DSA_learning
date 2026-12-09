@@ -58,8 +58,8 @@
       ".dq-tag{padding:3px 9px;border-radius:999px;background:rgba(37,99,235,.12);color:var(--accent,#2563eb);font-weight:600;}",
       ".dq-diff{color:#f59e0b;font-weight:700;letter-spacing:1px;}",
       ".dq-prompt{font-size:16px;line-height:1.68;font-weight:600;margin:0 0 14px;color:var(--text-main,#1e293b);}",
-      ".dq-code{background:#0f172a;color:#e2e8f0;padding:14px 16px;border-radius:10px;font-family:Consolas,'Fira Code',monospace;font-size:13.5px;line-height:1.6;overflow-x:auto;margin:0 0 16px;white-space:pre;}",
-      ".dq-kw{color:#c084fc;font-weight:600;}.dq-ty{color:#38bdf8;}.dq-cm{color:#64748b;font-style:italic;}.dq-st{color:#86efac;}.dq-nm{color:#fbbf24;}",
+      ".dq-code{background:var(--vs-bg,#1E1E1E);color:var(--vs-fg,#D4D4D4);padding:14px 16px;border-radius:10px;border:1px solid var(--vs-border,#303031);font-family:var(--vs-font-mono,Consolas,'Courier New',monospace);font-size:14.5px;line-height:1.55;tab-size:4;overflow-x:auto;margin:0 0 16px;white-space:pre;}",
+      ".dq-kw{color:var(--hl-kw,#569CD6);}.dq-ty{color:var(--hl-type,#569CD6);}.dq-cm{color:var(--hl-cmt,#6A9955);font-style:normal;}.dq-st{color:var(--hl-str,#CE9178);}.dq-nm{color:var(--hl-num,#B5CEA8);}",
       ".dq-options{display:flex;flex-direction:column;gap:10px;}",
       ".dq-opt{text-align:left;padding:13px 16px;border-radius:11px;border:1.5px solid var(--border,#cbd5e1);background:var(--bg-card,#ffffff);color:var(--text-main,#1e293b);font-size:14.5px;line-height:1.5;cursor:pointer;transition:all .16s ease;display:flex;align-items:flex-start;gap:10px;}",
       ".dq-opt:hover:not(:disabled){border-color:var(--accent,#2563eb);background:rgba(37,99,235,.05);transform:translateX(2px);}",
@@ -74,17 +74,17 @@
       /* Bug Detective */
       ".dq-bug-grid{display:grid;grid-template-columns:1.12fr 1fr;gap:18px;align-items:start;}",
       "@media (max-width:860px){.dq-bug-grid{grid-template-columns:1fr;}}",
-      ".dq-bug-codebox{background:#0f172a;border-radius:14px;padding:12px 0;overflow:hidden;border:1px solid rgba(148,163,184,.2);box-shadow:0 8px 24px rgba(15,23,42,.18);}",
-      ".dq-bug-banner{padding:8px 16px 10px;font-size:13px;font-weight:600;color:#93c5fd;border-bottom:1px solid rgba(148,163,184,.16);display:flex;justify-content:space-between;align-items:center;}",
-      ".dq-code-line{display:flex;align-items:flex-start;padding:6px 14px;font-family:Consolas,'Fira Code',monospace;font-size:13.5px;line-height:1.58;color:#e2e8f0;cursor:pointer;border-left:3px solid transparent;transition:background .14s,border-color .14s;}",
-      ".dq-code-line:hover{background:rgba(59,130,246,.16);border-left-color:#60a5fa;}",
+      ".dq-bug-codebox{background:var(--vs-bg,#1E1E1E);border-radius:14px;padding:0 0 10px;overflow:hidden;border:1px solid var(--vs-border,#303031);box-shadow:0 8px 24px rgba(0,0,0,.24);}",
+      ".dq-bug-banner{padding:9px 16px;font-size:13px;font-weight:600;color:var(--vs-fg,#D4D4D4);background:var(--vs-chrome,#252526);border-bottom:1px solid var(--vs-border,#303031);display:flex;justify-content:space-between;align-items:center;}",
+      ".dq-code-line{display:flex;align-items:flex-start;padding:5px 14px;font-family:var(--vs-font-mono,Consolas,'Courier New',monospace);font-size:14px;line-height:1.55;tab-size:4;color:var(--vs-fg,#D4D4D4);cursor:pointer;border-left:3px solid transparent;transition:background .14s,border-color .14s;}",
+      ".dq-code-line:hover{background:var(--vs-active-line,rgba(255,255,255,.045));border-left-color:var(--vs-accent,#007ACC);}",
       ".dq-code-line.hit{background:rgba(16,185,129,.22);border-left-color:#10b981;}",
       ".dq-code-line.miss{background:rgba(239,68,68,.20);border-left-color:#ef4444;}",
-      ".dq-lineno{width:30px;flex-shrink:0;color:#64748b;user-select:none;text-align:right;margin-right:14px;}",
+      ".dq-lineno{width:32px;flex-shrink:0;color:var(--vs-gutter-fg,#858585);user-select:none;text-align:right;margin-right:14px;}",
       ".dq-linetxt{white-space:pre-wrap;word-break:break-word;flex:1;}",
       ".dq-step-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;font-size:12px;font-weight:700;margin-bottom:10px;background:rgba(37,99,235,.12);color:var(--accent,#2563eb);}",
       ".dq-step-badge.done{background:rgba(16,185,129,.15);color:#10b981;}",
-      ".dq-fix-box{margin-top:12px;background:#0f172a;color:#86efac;padding:12px 14px;border-radius:10px;font-family:Consolas,'Fira Code',monospace;font-size:13px;line-height:1.58;white-space:pre-wrap;border:1px solid rgba(16,185,129,.35);}",
+      ".dq-fix-box{margin-top:12px;background:var(--vs-bg,#1E1E1E);color:var(--vs-fg,#D4D4D4);padding:12px 14px;border-radius:10px;font-family:var(--vs-font-mono,Consolas,'Courier New',monospace);font-size:13.5px;line-height:1.55;tab-size:4;white-space:pre-wrap;border:1px solid var(--vs-border,#303031);border-left:3px solid #10b981;}",
       /* 3D Flashcards */
       ".dq-fc-stage{perspective:1200px;max-width:740px;margin:14px auto 18px;}",
       ".dq-fc-card{position:relative;width:100%;min-height:290px;transform-style:preserve-3d;transition:transform .58s cubic-bezier(.22,1,.36,1);cursor:pointer;}",
@@ -93,7 +93,7 @@
       ".dq-fc-back{transform:rotateY(180deg);background:linear-gradient(155deg,var(--bg-card,#ffffff),rgba(16,185,129,.07));border-color:rgba(16,185,129,.45);}",
       ".dq-fc-body{font-size:18px;line-height:1.72;font-weight:600;margin:18px 0;text-align:center;}",
       ".dq-fc-back .dq-fc-body{font-size:15.5px;font-weight:500;text-align:left;}",
-      ".dq-fc-body code{padding:2px 6px;border-radius:5px;background:rgba(37,99,235,.12);color:var(--accent,#2563eb);font-family:Consolas,monospace;font-size:.92em;}",
+      ".dq-fc-body code{padding:2px 6px;border-radius:5px;background:rgba(37,99,235,.12);color:var(--accent,#2563eb);font-family:var(--vs-font-mono,Consolas,'Courier New',monospace);font-size:.92em;}",
       ".dq-fc-hint{text-align:center;font-size:12px;color:var(--text-muted,#64748b);}",
       ".dq-fc-controls{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;max-width:740px;margin:0 auto;}",
       /* Empty & Summary */
@@ -112,6 +112,9 @@
   }
 
   function highlightCpp(raw) {
+    if (global.DSRenderer && typeof global.DSRenderer.highlightCode === "function") {
+      return global.DSRenderer.highlightCode(raw, "cpp");
+    }
     var s = escHtml(raw);
     // 保护注释和字符串
     var placeholders = [];
@@ -532,7 +535,7 @@
       html += '<div class="dq-bug-codebox">' +
         '<div class="dq-bug-banner">' +
           '<span>' + (ui.bugLineHit ? "🎯 已命中病灶：第 " + c.bugLine + " 行！" : "🔍 第 1 步：请点击下方有 Bug 的那一行") + '</span>' +
-          '<span style="font-size:12px;color:#94a3b8;">' + c.codeLines.length + ' 行 C++</span>' +
+          '<span style="font-size:12px;color:var(--vs-gutter-fg,#858585);">' + c.codeLines.length + ' 行 C++</span>' +
         '</div>' +
         c.codeLines.map(function (line, i) {
           var ln = i + 1;
