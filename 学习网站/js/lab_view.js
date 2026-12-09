@@ -770,6 +770,9 @@
                 '<p class="lab-desc">' + escapeHtml(curLab.desc || '') + '</p>' +
               '</div>' +
               '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn btn-sm' + (global.DSGamify && global.DSGamify.isBookmarked && global.DSGamify.isBookmarked('lab:' + curLab.id) ? ' btn-soft' : '') + '" id="btn-lab-bookmark">' +
+                  (global.DSGamify && global.DSGamify.isBookmarked && global.DSGamify.isBookmarked('lab:' + curLab.id) ? '⭐ 已收藏' : '⭐ 收藏') +
+                '</button>' +
                 (curLab.chapterId ? '<button type="button" class="btn btn-sm btn-soft" id="btn-lab-to-chapter">📖 复习第 ' + escapeHtml(curLab.chapterId) + ' 章笔记</button>' : '') +
               '</div>' +
             '</div>' +
@@ -929,6 +932,21 @@
       btnDl.addEventListener('click', function () {
         downloadFile('lab' + curLab.id + '_todo.cpp', editorEl.value);
         notify('已下载 lab' + curLab.id + '_todo.cpp', 'success');
+      });
+    }
+
+    var btnLabBm = containerEl.querySelector('#btn-lab-bookmark');
+    if (btnLabBm) {
+      btnLabBm.addEventListener('click', function () {
+        if (global.DSGamify && typeof global.DSGamify.toggleBookmark === 'function') {
+          var now = global.DSGamify.toggleBookmark('lab:' + curLab.id, {
+            type: 'lab',
+            chapterId: curLab.chapterId || '',
+            title: 'Lab ' + curLab.id + ' · ' + curLab.title
+          });
+          btnLabBm.classList.toggle('btn-soft', !!now);
+          btnLabBm.textContent = now ? '⭐ 已收藏' : '⭐ 收藏';
+        }
       });
     }
 
@@ -1109,6 +1127,9 @@
                 '</div>' +
               '</div>' +
               '<div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0;">' +
+                '<button type="button" class="btn btn-sm' + (global.DSGamify && global.DSGamify.isBookmarked && global.DSGamify.isBookmarked('oj:' + curProb.id) ? ' btn-soft' : '') + '" id="btn-oj-bookmark">' +
+                  (global.DSGamify && global.DSGamify.isBookmarked && global.DSGamify.isBookmarked('oj:' + curProb.id) ? '⭐ 已收藏' : '⭐ 收藏') +
+                '</button>' +
                 '<button type="button" class="btn btn-sm' + (state.ojFocusCoding ? ' btn-soft' : '') + '" id="btn-oj-focus" title="折叠左侧题目列表，最大化编程空间">' + (state.ojFocusCoding ? '📐 显示题单' : '⤢ 专注编码') + '</button>' +
                 '<button type="button" class="btn btn-sm" id="btn-oj-to-chapter">📖 第 ' + escapeHtml(curProb.chapterId) + ' 章</button>' +
               '</div>' +
@@ -1283,6 +1304,22 @@
     if (chapSel) chapSel.addEventListener('change', function () { flushOJDraft(); state.ojChapterFilter = chapSel.value; render(containerEl, token); });
     var diffSel = containerEl.querySelector('#oj-diff-filter');
     if (diffSel) diffSel.addEventListener('change', function () { flushOJDraft(); state.ojDiffFilter = diffSel.value; render(containerEl, token); });
+
+    // OJ 收藏按钮
+    var btnOJB = containerEl.querySelector('#btn-oj-bookmark');
+    if (btnOJB) {
+      btnOJB.addEventListener('click', function () {
+        if (global.DSGamify && typeof global.DSGamify.toggleBookmark === 'function') {
+          var now = global.DSGamify.toggleBookmark('oj:' + curProb.id, {
+            type: 'oj',
+            chapterId: curProb.chapterId || '',
+            title: '#' + String(curProb.num).padStart(2, '0') + ' ' + curProb.title
+          });
+          btnOJB.classList.toggle('btn-soft', !!now);
+          btnOJB.textContent = now ? '⭐ 已收藏' : '⭐ 收藏';
+        }
+      });
+    }
 
     // 专注编码切换
     var btnFocus = containerEl.querySelector('#btn-oj-focus');

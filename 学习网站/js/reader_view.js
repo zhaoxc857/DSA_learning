@@ -208,8 +208,13 @@
       if (bmBtn) {
         var bmId = bmBtn.getAttribute('data-bm-id');
         var bmTitle = bmBtn.getAttribute('data-bm-title') || '精选解析';
+        var bmChap = opts.chapterId || (bmId && bmId.split(':')[0]) || '';
         if (gamify && typeof gamify.toggleBookmark === 'function') {
-          var isBm = gamify.toggleBookmark(bmId, bmTitle);
+          var isBm = gamify.toggleBookmark(bmId, {
+            type: 'detail',
+            chapterId: bmChap,
+            title: bmTitle
+          });
           bmBtn.textContent = isBm ? '⭐ 已收藏' : '⭐ 收藏';
           bmBtn.classList.toggle('btn-soft', !!isBm);
         }
@@ -389,15 +394,46 @@
     var isChapBm = gamify && typeof gamify.isBookmarked === 'function' && gamify.isBookmarked('chapter:' + chapterId);
     var chapPct = getChapterPct(chapterId);
 
+    function formatNoteSummary(txt) {
+      var trimmed = String(txt || '').trim();
+      if (!trimmed) {
+        return {
+          badge: '空白',
+          snippet: '点击在屏幕下方展开宽屏编辑（支持 Markdown 分栏预览与 C++ 高亮）'
+        };
+      }
+      var oneLine = trimmed.replace(/\s+/g, ' ');
+      return {
+        badge: trimmed.length + ' 字',
+        snippet: oneLine.length > 64 ? oneLine.slice(0, 64) + '…' : oneLine
+      };
+    }
+    var noteInfo = formatNoteSummary(savedNote);
+
+    // 同步全局独立笔记面板的当前章节
+    if (global.DSNotesDrawer && typeof global.DSNotesDrawer.setChapter === 'function') {
+      global.DSNotesDrawer.setChapter(chapterId);
+    }
+
     // 渲染正文
     var articleHtml = global.DSRenderer
       ? global.DSRenderer.render(chData.markdown, { chapterId: chapterId, headings: headings, enableSectionCheck: true })
       : '<pre>' + escapeHtml(chData.markdown) + '</pre>';
 
+    function getBmCount() {
+      if (gamify && typeof gamify.getBookmarks === 'function') return (gamify.getBookmarks() || []).length;
+      if (gamify && typeof gamify.getState === 'function') return ((gamify.getState() || {}).bookmarks || []).length;
+      return 0;
+    }
+
     containerEl.innerHTML =
       '<div class="reader-progress-bar" aria-hidden="true"><div class="reader-progress-fill" id="reader-scroll-fill"></div></div>' +
       '<div class="reader-layout' + (focusMode ? ' focus-mode' : '') + '" id="reader-layout">' +
         '<aside class="reader-sidebar-left">' +
+          '<button type="button" class="reader-bm-entry-btn" id="reader-btn-bookmarks" title="打开我的收藏本 (Alt+B)">' +
+            '<span>⭐ 我的收藏本</span>' +
+            '<span class="badge badge-amber" id="reader-bm-count">' + getBmCount() + '</span>' +
+          '</button>' +
           '<div class="card reader-nav-card">' + sidebarTreeHtml + '</div>' +
         '</aside>' +
         '<article class="card reader-article-card">' +
@@ -411,6 +447,7 @@
             '<div class="reader-toolbar-controls">' +
               '<button type="button" class="btn btn-sm" id="btn-font-dec" title="缩小字号">A-</button>' +
               '<button type="button" class="btn btn-sm" id="btn-font-inc" title="放大字号">A+</button>' +
+              '<button type="button" class="btn btn-sm btn-soft" id="btn-reader-open-notes" title="在屏幕下方打开宽屏个人笔记 (Alt+N)">📝 笔记</button>' +
               '<button type="button" class="btn btn-sm' + (focusMode ? ' btn-soft' : '') + '" id="btn-focus-mode">' + (focusMode ? '📐 退出专注' : '🧘 专注阅读') + '</button>' +
               '<button type="button" class="btn btn-sm' + (isChapBm ? ' btn-soft' : '') + '" id="btn-bm-chapter">' + (isChapBm ? '⭐ 已收藏' : '⭐ 收藏') + '</button>' +
             '</div>' +
@@ -428,9 +465,10 @@
           (linkedBtns.length
             ? '<div class="card reader-link-card"><h4 class="sidebar-card-title">🚀 本章联动实战</h4><div class="reader-quick-links">' + linkedBtns.join('') + '</div></div>'
             : '') +
-          '<div class="card reader-note-card">' +
-            '<h4 class="sidebar-card-title">📝 本章个人笔记 <span class="note-status" id="reader-note-status"></span></h4>' +
-            '<textarea id="reader-note-input" class="reader-note-textarea" placeholder="随手记下你的理解、易错点或面试口诀，自动保存到本地…">' + escapeHtml(savedNote) + '</textarea>' +
+          '<div class="card reader-note-card reader-note-summary-card">' +
+            '<h4 class="sidebar-card-title">📝 本章个人笔记 <span class="badge badge-blue" id="reader-note-count-badge">' + escapeHtml(noteInfo.badge) + '</span></h4>' +
+            '<p class="reader-note-snippet" id="reader-note-snippet">' + escapeHtml(noteInfo.snippet) + '</p>' +
+            '<button type="button" class="btn btn-sm btn-primary" id="btn-sidebar-open-notes" style="width:100%;">✍️ 打开宽屏笔记编辑</button>' +
           '</div>' +
         '</aside>' +
       '</div>';
@@ -440,6 +478,7 @@
 
     // 绑定正文交互
     bindMarkdownInteractions(mdBodyEl, {
+      chapterId: chapterId,
       onProgressChange: function (cid, slug, isDone) {
         var newPct = getChapterPct(cid);
         var pctBadge = containerEl.querySelector('#reader-chap-pct-badge');
@@ -487,12 +526,37 @@
     if (btnBmChap) {
       btnBmChap.addEventListener('click', function () {
         if (gamify && typeof gamify.toggleBookmark === 'function') {
-          var now = gamify.toggleBookmark('chapter:' + chapterId, chMeta.title || chapterId);
+          var now = gamify.toggleBookmark('chapter:' + chapterId, {
+            type: 'chapter',
+            chapterId: chapterId,
+            title: chMeta.title || chapterId
+          });
           btnBmChap.classList.toggle('btn-soft', !!now);
           btnBmChap.textContent = now ? '⭐ 已收藏' : '⭐ 收藏';
         }
       });
     }
+
+    var btnOpenBmHub = containerEl.querySelector('#reader-btn-bookmarks');
+    if (btnOpenBmHub) {
+      btnOpenBmHub.addEventListener('click', function () {
+        if (global.DSBookmarksView && typeof global.DSBookmarksView.open === 'function') {
+          global.DSBookmarksView.open();
+        }
+      });
+    }
+
+    var unsubGamify = (gamify && typeof gamify.subscribe === 'function')
+      ? gamify.subscribe(function () {
+          var cntEl = containerEl.querySelector('#reader-bm-count');
+          if (cntEl) cntEl.textContent = String(getBmCount());
+          if (btnBmChap && typeof gamify.isBookmarked === 'function') {
+            var bmNow = gamify.isBookmarked('chapter:' + chapterId);
+            btnBmChap.classList.toggle('btn-soft', !!bmNow);
+            btnBmChap.textContent = bmNow ? '⭐ 已收藏' : '⭐ 收藏';
+          }
+        })
+      : function () {};
 
     // 右侧 TOC 点击滚动
     containerEl.querySelectorAll('[data-scroll-to]').forEach(function (a) {
@@ -529,22 +593,28 @@
       });
     });
 
-    // 个人笔记自动防抖保存
-    var noteInput = containerEl.querySelector('#reader-note-input');
-    var noteStatus = containerEl.querySelector('#reader-note-status');
-    var noteTimer = null;
-    if (noteInput) {
-      noteInput.addEventListener('input', function () {
-        if (noteStatus) noteStatus.textContent = '保存中…';
-        clearTimeout(noteTimer);
-        noteTimer = setTimeout(function () {
-          if (gamify && typeof gamify.saveNote === 'function') {
-            gamify.saveNote(chapterId, noteInput.value);
-          }
-          if (noteStatus) noteStatus.textContent = '✓ 已自动保存';
-        }, 380);
-      });
+    // 打开独立宽屏个人笔记面板（阅读器工具栏按钮 + 右侧触发卡按钮）
+    function openChapterNotes() {
+      if (global.DSNotesDrawer && typeof global.DSNotesDrawer.open === 'function') {
+        global.DSNotesDrawer.open(chapterId);
+      }
     }
+    var btnTopNotes = containerEl.querySelector('#btn-reader-open-notes');
+    if (btnTopNotes) btnTopNotes.addEventListener('click', openChapterNotes);
+    var btnSideNotes = containerEl.querySelector('#btn-sidebar-open-notes');
+    if (btnSideNotes) btnSideNotes.addEventListener('click', openChapterNotes);
+
+    // 实时同步独立笔记抽屉的字数与摘要到右侧栏触发卡
+    var unsubNotes = (global.DSNotesDrawer && typeof global.DSNotesDrawer.subscribe === 'function')
+      ? global.DSNotesDrawer.subscribe(function (changedChapId, newText) {
+          if (changedChapId !== chapterId) return;
+          var info = formatNoteSummary(newText);
+          var badgeEl = containerEl.querySelector('#reader-note-count-badge');
+          var snipEl = containerEl.querySelector('#reader-note-snippet');
+          if (badgeEl) badgeEl.textContent = info.badge;
+          if (snipEl) snipEl.textContent = info.snippet;
+        })
+      : function () {};
 
     // 右侧 TOC 滚动高亮 (Scroll-spy) & 顶部 3px 阅读进度条
     var tocLinks = Array.prototype.slice.call(containerEl.querySelectorAll('#reader-toc-list a'));
@@ -574,8 +644,10 @@
     window.addEventListener('scroll', onScrollSpy, { passive: true });
     onScrollSpy();
 
-    // 若携带锚点或搜索词，定位并短暂高亮
-    if (opts.anchor) {
+    // 若携带收藏 <details> 定位、锚点或搜索词，定位并高亮
+    if (opts.bookmarkDetailId) {
+      setTimeout(function () { focusBookmarkedDetail(mdBodyEl, opts.bookmarkDetailId); }, 70);
+    } else if (opts.anchor) {
       setTimeout(function () { scrollToAnchor(mdBodyEl, opts.anchor); }, 60);
     } else if (opts.searchQuery) {
       setTimeout(function () { highlightFirstMatch(mdBodyEl, opts.searchQuery); }, 60);
@@ -585,8 +657,38 @@
 
     activeCleanup = function () {
       window.removeEventListener('scroll', onScrollSpy);
-      clearTimeout(noteTimer);
+      if (typeof unsubNotes === 'function') unsubNotes();
+      if (typeof unsubGamify === 'function') unsubGamify();
     };
+  }
+
+  function focusBookmarkedDetail(rootEl, detailId) {
+    if (!rootEl || !detailId) return;
+    var target = null;
+    // 1. 精确匹配 data-detail-id 或 data-bm-id
+    var allDetails = rootEl.querySelectorAll('details.ds-details');
+    for (var i = 0; i < allDetails.length; i++) {
+      var did = allDetails[i].getAttribute('data-detail-id') || '';
+      if (did === detailId) { target = allDetails[i]; break; }
+      var bmBtn = allDetails[i].querySelector('.ds-detail-bm');
+      if (bmBtn && bmBtn.getAttribute('data-bm-id') === detailId) { target = allDetails[i]; break; }
+    }
+    // 2. 兼容 02::detail-3 或 02:detail:3 按序号定位
+    if (!target) {
+      var idxMatch = String(detailId).match(/detail[-:](\d+)$/i);
+      if (idxMatch) {
+        var idx = Number(idxMatch[1]);
+        if (allDetails[idx]) target = allDetails[idx];
+      }
+    }
+    if (target) {
+      target.open = true;
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.remove('ds-bm-flash');
+      void target.offsetWidth;
+      target.classList.add('ds-bm-flash');
+      setTimeout(function () { target.classList.remove('ds-bm-flash'); }, 1900);
+    }
   }
 
   function highlightFirstMatch(rootEl, query) {

@@ -368,6 +368,42 @@
     };
   }
 
+  function jumpToBookmark(bm) {
+    if (!bm) return;
+    var id = String(bm.id || '');
+    var type = bm.type || '';
+    var chapId = bm.chapterId || '';
+
+    if (!type) {
+      if (id.indexOf('chapter:') === 0) type = 'chapter';
+      else if (id.indexOf('lab:') === 0) type = 'lab';
+      else if (id.indexOf('oj:') === 0) type = 'oj';
+      else if (/:detail:|::detail/i.test(id)) type = 'detail';
+    }
+
+    if (type === 'lab') {
+      var labId = id.replace(/^lab:/i, '') || '00';
+      navigate('lab', { mode: 'labs', labId: labId });
+      return;
+    }
+
+    if (type === 'oj') {
+      var ojId = id.replace(/^oj:/i, '') || 'oj01';
+      navigate('lab', { mode: 'oj', ojId: ojId });
+      return;
+    }
+
+    if (type === 'detail') {
+      var targetChap = chapId || id.split(':')[0] || '00';
+      navigate('reader', { chapterId: targetChap, bookmarkDetailId: id });
+      return;
+    }
+
+    // chapter 或兜底跳转精读页
+    var ch = chapId || id.replace(/^chapter:/i, '') || '00';
+    navigate('reader', { chapterId: ch, anchor: bm.slug || '' });
+  }
+
   function updateHeaderXP() {
     var info = readGamifySummary();
     var lvEl = document.getElementById('hdr-level');
@@ -376,6 +412,13 @@
     if (lvEl) lvEl.textContent = 'Lv.' + info.levelNum + ' ' + info.title;
     if (xpEl) xpEl.textContent = info.xp + ' XP';
     if (fillEl) fillEl.style.width = info.pct + '%';
+    var dashBm = document.getElementById('dash-bm-count');
+    if (dashBm) {
+      var bmCnt = (global.DSGamify && typeof global.DSGamify.getBookmarks === 'function')
+        ? (global.DSGamify.getBookmarks() || []).length
+        : (Array.isArray(info.state && info.state.bookmarks) ? info.state.bookmarks.length : 0);
+      dashBm.textContent = String(bmCnt);
+    }
   }
 
   function getChapterPct(chId) {
@@ -517,7 +560,10 @@
 
       '<div class="section-header">' +
         '<h2 class="section-title">🗺️ 全书 8 章 + 2 附录闯关星图</h2>' +
-        '<span class="section-sub">共 ' + (stats.totalLines || 27000) + '+ 行精讲笔记 · 15 关骨架挖空 + ' + totalOJ + ' 题全手搓 OJ · 点击任意卡片直达学习</span>' +
+        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-sm btn-soft" id="btn-dash-bookmarks">⭐ 我的收藏本 (<span id="dash-bm-count">' + (Array.isArray(info.state && info.state.bookmarks) ? info.state.bookmarks.length : 0) + '</span>)</button>' +
+          '<span class="section-sub">共 ' + (stats.totalLines || 27000) + '+ 行精讲笔记 · 15 关骨架挖空 + ' + totalOJ + ' 题全手搓 OJ</span>' +
+        '</div>' +
       '</div>' +
       '<div class="starmap-grid">' + starCardsHtml + '</div>' +
 
@@ -563,6 +609,14 @@
     if (btnViz) btnViz.addEventListener('click', function () { navigate('viz', { tab: 'linkedlist' }); });
     var btnBug = document.getElementById('btn-hero-bug');
     if (btnBug) btnBug.addEventListener('click', function () { navigate('quiz', { mode: 'bug' }); });
+    var btnDashBm = document.getElementById('btn-dash-bookmarks');
+    if (btnDashBm) {
+      btnDashBm.addEventListener('click', function () {
+        if (global.DSBookmarksView && typeof global.DSBookmarksView.open === 'function') {
+          global.DSBookmarksView.open();
+        }
+      });
+    }
 
     // 星图卡片按钮
     mainEl.querySelectorAll('[data-go-reader]').forEach(function (b) {
@@ -1167,6 +1221,9 @@
   function boot() {
     initTheme();
     initSearchModal();
+    if (global.DSNotesDrawer && typeof global.DSNotesDrawer.init === 'function') {
+      global.DSNotesDrawer.init();
+    }
 
     // 绑定顶部 6 大导航
     document.querySelectorAll('#main-nav .nav-btn').forEach(function (btn) {
@@ -1225,6 +1282,7 @@
 
   global.DSApp = {
     navigate: navigate,
+    jumpToBookmark: jumpToBookmark,
     getServerStatus: function () { return serverStatus; },
     checkServer: checkServer,
     shutdownServer: shutdownServer,

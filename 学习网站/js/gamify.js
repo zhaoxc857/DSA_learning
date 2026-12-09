@@ -185,7 +185,7 @@
     base.correctIds = uniqArray(raw.correctIds).map(String);
     base.solvedBugs = uniqArray(raw.solvedBugs).map(String);
     base.masteredCards = uniqArray(raw.masteredCards).map(String);
-    base.bookmarks = Array.isArray(raw.bookmarks) ? raw.bookmarks.slice() : [];
+    base.bookmarks = Array.isArray(raw.bookmarks) ? normalizeBookmarksList(raw.bookmarks) : [];
     base.notes = raw.notes && typeof raw.notes === "object" && !Array.isArray(raw.notes) ? Object.assign({}, raw.notes) : {};
     base.combo = typeof raw.combo === "number" && raw.combo >= 0 ? Math.floor(raw.combo) : 0;
     base.maxCombo = typeof raw.maxCombo === "number" && raw.maxCombo >= 0 ? Math.floor(raw.maxCombo) : base.combo;
@@ -774,6 +774,116 @@
     return { vizId: vid, newlyVisited: newlyVisited };
   }
 
+  function inferBookmarkFields(id, metaObj) {
+    var key = String(id || "").trim();
+    var m = metaObj && typeof metaObj === "object" ? metaObj : {};
+    var type = m.type ? String(m.type) : "";
+    var chapterId = m.chapterId ? String(m.chapterId) : "";
+    var slug = m.slug ? String(m.slug) : "";
+    var match;
+
+    if ((match = /^chapter:(.+)$/.exec(key))) {
+      if (!type) type = "chapter";
+      if (!chapterId) chapterId = match[1];
+      if (!slug) slug = match[1];
+    } else if ((match = /^([^:]+):detail:(.+)$/.exec(key))) {
+      if (!type) type = "detail";
+      if (!chapterId) chapterId = match[1];
+      if (!slug) slug = "detail:" + match[2];
+    } else if ((match = /^([^:]+)::detail[-:]?(.+)$/.exec(key))) {
+      if (!type) type = "detail";
+      if (!chapterId) chapterId = match[1];
+      if (!slug) slug = "detail-" + match[2];
+    } else if ((match = /^lab:(.+)$/.exec(key))) {
+      if (!type) type = "lab";
+      if (!slug) slug = match[1];
+      if (!chapterId && Array.isArray(global.DS_LABS)) {
+        for (var i = 0; i < global.DS_LABS.length; i++) {
+          if (String(global.DS_LABS[i].id) === match[1]) {
+            chapterId = String(global.DS_LABS[i].chapterId || "");
+            break;
+          }
+        }
+      }
+    } else if ((match = /^oj:(.+)$/.exec(key))) {
+      if (!type) type = "oj";
+      if (!slug) slug = match[1];
+      if (!chapterId && Array.isArray(global.DS_OJ_PROBLEMS)) {
+        for (var j = 0; j < global.DS_OJ_PROBLEMS.length; j++) {
+          if (String(global.DS_OJ_PROBLEMS[j].id) === match[1]) {
+            chapterId = String(global.DS_OJ_PROBLEMS[j].chapterId || "");
+            break;
+          }
+        }
+      }
+    } else if ((match = /^([^:]+)::(.+)$/.exec(key))) {
+      if (!type) type = "detail";
+      if (!chapterId) chapterId = match[1];
+      if (!slug) slug = match[2];
+    } else {
+      if (!type) type = "detail";
+    }
+
+    var title = m.title ? String(m.title).trim() : "";
+    if (!title || title === key) {
+      if (type === "chapter" && global.DS_MANIFEST && Array.isArray(global.DS_MANIFEST.chapters)) {
+        for (var c = 0; c < global.DS_MANIFEST.chapters.length; c++) {
+          if (global.DS_MANIFEST.chapters[c].id === chapterId) {
+            title = global.DS_MANIFEST.chapters[c].title || title;
+            break;
+          }
+        }
+      } else if (type === "lab" && Array.isArray(global.DS_LABS)) {
+        for (var l = 0; l < global.DS_LABS.length; l++) {
+          if (String(global.DS_LABS[l].id) === slug) {
+            title = "Lab " + slug + " · " + (global.DS_LABS[l].title || "");
+            break;
+          }
+        }
+      } else if (type === "oj" && Array.isArray(global.DS_OJ_PROBLEMS)) {
+        for (var o = 0; o < global.DS_OJ_PROBLEMS.length; o++) {
+          if (String(global.DS_OJ_PROBLEMS[o].id) === slug) {
+            title = slug.toUpperCase() + " · " + (global.DS_OJ_PROBLEMS[o].title || "");
+            break;
+          }
+        }
+      }
+    }
+    if (!title) title = key;
+
+    return {
+      id: key,
+      type: type,
+      chapterId: chapterId,
+      title: title,
+      slug: slug,
+      excerpt: m.excerpt ? String(m.excerpt) : "",
+      addedAt: typeof m.addedAt === "number" && isFinite(m.addedAt) ? m.addedAt : Date.now()
+    };
+  }
+
+  function normalizeBookmark(raw) {
+    if (typeof raw === "string") {
+      return inferBookmarkFields(raw, { addedAt: 0 });
+    }
+    if (!raw || typeof raw !== "object" || !raw.id) return null;
+    return inferBookmarkFields(raw.id, raw);
+  }
+
+  function normalizeBookmarksList(arr) {
+    if (!Array.isArray(arr)) return [];
+    var out = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < arr.length; i++) {
+      var item = normalizeBookmark(arr[i]);
+      if (item && item.id && !seen[item.id]) {
+        seen[item.id] = true;
+        out.push(item);
+      }
+    }
+    return out;
+  }
+
   function toggleBookmark(id, meta) {
     var key = String(id);
     var foundIdx = -1;
@@ -786,15 +896,14 @@
     }
     var bookmarked;
     if (foundIdx === -1) {
-      var entry = {
-        id: key,
-        chapterId: meta && meta.chapterId ? String(meta.chapterId) : "",
-        title: typeof meta === "string" ? meta : (meta && meta.title ? String(meta.title) : key),
-        addedAt: Date.now()
-      };
+      var metaObj = typeof meta === "string"
+        ? { title: meta, addedAt: Date.now() }
+        : Object.assign({ addedAt: Date.now() }, meta && typeof meta === "object" ? meta : {});
+      if (!metaObj.addedAt) metaObj.addedAt = Date.now();
+      var entry = inferBookmarkFields(key, metaObj);
       state.bookmarks.push(entry);
       bookmarked = true;
-      toast("⭐ 已加入收藏夹", "info", 1800);
+      toast("⭐ 已加入收藏本", "info", 1800);
     } else {
       state.bookmarks.splice(foundIdx, 1);
       bookmarked = false;
@@ -802,6 +911,39 @@
     }
     notify();
     return bookmarked;
+  }
+
+  function getBookmarks() {
+    var list = normalizeBookmarksList(state.bookmarks);
+    list.sort(function (a, b) {
+      return (b.addedAt || 0) - (a.addedAt || 0);
+    });
+    return list;
+  }
+
+  function removeBookmark(id) {
+    var key = String(id);
+    var foundIdx = -1;
+    for (var i = 0; i < state.bookmarks.length; i++) {
+      var item = state.bookmarks[i];
+      if ((typeof item === "string" && item === key) || (item && item.id === key)) {
+        foundIdx = i;
+        break;
+      }
+    }
+    if (foundIdx === -1) return false;
+    state.bookmarks.splice(foundIdx, 1);
+    toast("已取消收藏", "info", 1600);
+    notify();
+    return true;
+  }
+
+  function clearBookmarks() {
+    if (state.bookmarks.length === 0) return false;
+    state.bookmarks = [];
+    toast("已清空收藏本", "warn", 1800);
+    notify();
+    return true;
   }
 
   function isBookmarked(id) {
@@ -911,6 +1053,9 @@
     markVizVisited: markVizVisited,
     toggleBookmark: toggleBookmark,
     isBookmarked: isBookmarked,
+    getBookmarks: getBookmarks,
+    removeBookmark: removeBookmark,
+    clearBookmarks: clearBookmarks,
     saveNote: saveNote,
     getNote: getNote,
     setLastVisited: setLastVisited,
