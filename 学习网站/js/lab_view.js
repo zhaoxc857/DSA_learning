@@ -12,6 +12,7 @@
   var activeContainer = null;
   var activeEditorController = null;
   var activeSaveTimer = null;
+  var activeKeydownHandler = null;
 
   var state = {
     mode: 'labs', // 'labs' | 'oj' | 'demos'
@@ -21,7 +22,11 @@
     filterText: '',
     ojChapterFilter: 'all',
     ojDiffFilter: 'all',
+    labFocusCoding: false,
     ojFocusCoding: false,
+    labOutputOpen: false,
+    ojOutputOpen: false,
+    demoOutputOpen: false,
     ojPanelTab: 'judge', // 'judge' | 'custom'
     ojCustomStdin: '',
     ojSolutionUnlocked: false,
@@ -60,8 +65,42 @@
   function unmount() {
     activeMountToken++;
     destroyActiveEditor();
+    if (activeKeydownHandler) {
+      document.removeEventListener('keydown', activeKeydownHandler);
+      activeKeydownHandler = null;
+    }
     activeContainer = null;
     state.running = false;
+  }
+
+  function buildLabOutputToggleLabel(res, isOpen) {
+    if (isOpen) return '⇥ 收起评测框';
+    if (res && res.loading) return '🧪 评测中…';
+    if (res && res.error) return '🧪 评测框 (❌ 异常)';
+    if (res && res.compileOk === false) return '🧪 评测框 (❌ 编译错)';
+    if (res && typeof res.total === 'number' && res.total > 0) {
+      return '🧪 评测框 (' + (res.passed === res.total ? '✅ ' : '❌ ') + res.passed + '/' + res.total + ')';
+    }
+    return '🧪 评测框';
+  }
+
+  function buildDemoOutputToggleLabel(res, isOpen) {
+    if (isOpen) return '⇥ 收起运行框';
+    if (res && res.loading) return '🖥️ 运行中…';
+    if (res && (res.error || res.compileOk === false)) return '🖥️ 运行框 (❌ 报错)';
+    if (res && res.exitCode === 0) return '🖥️ 运行框 (✅ 已输出)';
+    return '🖥️ 运行/输入框';
+  }
+
+  function buildLabOutputInnerHtml(curLab, curSrv) {
+    return (
+      '<div class="output-panel-head">' +
+        '<span class="output-panel-title">🧪 评测结果面板</span>' +
+        '<button type="button" class="btn btn-sm" id="btn-collapse-lab-output" title="收起评测框，让代码编辑器铺满 (Alt+J)">⇥ 收起</button>' +
+      '</div>' +
+      ((!curSrv.online || !curSrv.gpp) ? renderOfflineGuide(curLab, 'lab', curSrv) : '') +
+      renderJudgeResult(state.lastJudgeResult, curLab)
+    );
   }
 
   function escapeHtml(s) {
@@ -900,6 +939,7 @@
         flush();
         state.labId = btn.getAttribute('data-select-lab');
         state.lastJudgeResult = null;
+        state.labOutputOpen = false;
         state.showHints = false;
         state.showSolution = false;
         render(containerEl, token);
@@ -914,6 +954,7 @@
         state.ojId = nextId;
         state.lastOJResult = null;
         state.lastOJCustomResult = null;
+        state.ojOutputOpen = false;
         state.ojSolutionUnlocked = false;
         var nextProb = ojs.find(function (p) { return p.id === nextId; });
         state.ojCustomStdin = (nextProb && nextProb.samples && nextProb.samples[0]) ? (nextProb.samples[0].input || '') : '';
@@ -926,6 +967,7 @@
         flush();
         state.demoFilename = btn.getAttribute('data-select-demo');
         state.lastDemoResult = null;
+        state.demoOutputOpen = false;
         state.demoCustomStdin = '';
         render(containerEl, token);
       });
@@ -1079,7 +1121,7 @@
 
     containerEl.innerHTML =
       topBarHtml +
-      '<div class="lab-layout">' +
+      '<div class="lab-layout' + (state.labFocusCoding ? ' focus-coding' : '') + '">' +
         '<aside class="card lab-list-card">' +
           '<div class="lab-list-head">' +
             '<input id="lab-filter-input" class="lab-filter-input" type="text" placeholder="🔍 筛选 15 关实验…" value="' + escapeHtml(state.filterText) + '" />' +
@@ -1099,6 +1141,7 @@
                 '<p class="lab-desc">' + escapeHtml(curLab.desc || '') + '</p>' +
               '</div>' +
               '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn btn-sm' + (state.labFocusCoding ? ' btn-soft' : '') + '" id="btn-lab-focus" title="折叠左侧关卡列表，最大化写代码空间">' + (state.labFocusCoding ? '📐 显示关卡栏' : '⤢ 专注编码') + '</button>' +
                 '<button type="button" class="btn btn-sm' + (global.DSGamify && global.DSGamify.isBookmarked && global.DSGamify.isBookmarked('lab:' + curLab.id) ? ' btn-soft' : '') + '" id="btn-lab-bookmark">' +
                   (global.DSGamify && global.DSGamify.isBookmarked && global.DSGamify.isBookmarked('lab:' + curLab.id) ? '⭐ 已收藏' : '⭐ 收藏') +
                 '</button>' +
@@ -1108,7 +1151,7 @@
           '</div>' +
           '<div id="lab-hints-slot"' + (state.showHints ? '' : ' class="hidden"') + '>' + buildHintsCardHtml() + '</div>' +
           '<div id="lab-solution-slot"' + (state.showSolution ? '' : ' class="hidden"') + '>' + buildSolutionCardHtml() + '</div>' +
-          '<div class="lab-split">' +
+          '<div class="lab-split' + (state.labOutputOpen ? '' : ' is-output-collapsed') + '" id="lab-split-box">' +
             '<div class="card editor-card">' +
               '<div class="editor-toolbar">' +
                 '<div class="editor-toolbar-left">' +
@@ -1118,6 +1161,7 @@
                   '<span id="lab-save-disk-slot"' + (srv.online ? '' : ' class="hidden"') + '>' + saveDiskMarkup + '</span>' +
                 '</div>' +
                 '<div class="editor-toolbar-right">' +
+                  '<button type="button" class="btn btn-sm' + (state.labOutputOpen ? ' btn-soft' : '') + '" id="btn-toggle-lab-output" title="展开或收起右侧评测结果框 (Alt+J)">' + escapeHtml(buildLabOutputToggleLabel(state.lastJudgeResult, state.labOutputOpen)) + '</button>' +
                   '<button type="button" class="btn btn-sm btn-soft" id="btn-pure-scratch" title="清空函数体引导注释与占位框架，仅保留结构体与 main() 测试套进行盲写练习">🔥 纯手搓练习</button>' +
                   '<button type="button" class="btn btn-sm' + (state.showHints ? ' btn-soft' : '') + '" id="btn-toggle-hints">💡 思路提示</button>' +
                   '<button type="button" class="btn btn-sm' + (state.showSolution ? ' btn-soft' : '') + '" id="btn-toggle-solution">🔑 参考答案</button>' +
@@ -1133,8 +1177,7 @@
               renderStatusBarHtml(statusLeft) +
             '</div>' +
             '<div class="card output-card" id="lab-output-panel">' +
-              ((!srv.online || !srv.gpp) ? renderOfflineGuide(curLab, 'lab', srv) : '') +
-              renderJudgeResult(state.lastJudgeResult, curLab) +
+              buildLabOutputInnerHtml(curLab, srv) +
             '</div>' +
           '</div>' +
         '</section>' +
@@ -1142,6 +1185,30 @@
 
     function flushLabDraft() {
       localStorage.setItem(DRAFT_PREFIX + curLab.id, getEditorValue(containerEl));
+    }
+
+    function applyLabOutputOpenState() {
+      var splitEl = containerEl.querySelector('#lab-split-box');
+      if (splitEl) splitEl.classList.toggle('is-output-collapsed', !state.labOutputOpen);
+      var btnToggleOut = containerEl.querySelector('#btn-toggle-lab-output');
+      if (btnToggleOut) {
+        btnToggleOut.classList.toggle('btn-soft', !!state.labOutputOpen);
+        btnToggleOut.textContent = buildLabOutputToggleLabel(state.lastJudgeResult, state.labOutputOpen);
+      }
+      if (activeEditorController) activeEditorController.sync();
+    }
+
+    function bindLabOutputPanelEvents() {
+      var panelEl = containerEl.querySelector('#lab-output-panel');
+      if (!panelEl) return;
+      bindOfflineGuideEvents(panelEl, curLab, 'lab', containerEl, token, flushLabDraft);
+      var btnCollapse = panelEl.querySelector('#btn-collapse-lab-output');
+      if (btnCollapse) {
+        btnCollapse.addEventListener('click', function () {
+          state.labOutputOpen = false;
+          applyLabOutputOpenState();
+        });
+      }
     }
 
     function updateLabOutputInPlace() {
@@ -1154,11 +1221,10 @@
       }
       var panelEl = containerEl.querySelector('#lab-output-panel');
       if (panelEl) {
-        panelEl.innerHTML =
-          ((!curSrv.online || !curSrv.gpp) ? renderOfflineGuide(curLab, 'lab', curSrv) : '') +
-          renderJudgeResult(state.lastJudgeResult, curLab);
-        bindOfflineGuideEvents(panelEl, curLab, 'lab', containerEl, token, flushLabDraft);
+        panelEl.innerHTML = buildLabOutputInnerHtml(curLab, curSrv);
+        bindLabOutputPanelEvents();
       }
+      applyLabOutputOpenState();
       refreshCompletionBadges(containerEl);
     }
 
@@ -1229,6 +1295,8 @@
       var curSrv = getServerStatus();
       var code = getEditorValue(containerEl);
       localStorage.setItem(DRAFT_PREFIX + curLab.id, code);
+      state.labOutputOpen = true;
+      applyLabOutputOpenState();
       if (!curSrv.online || !curSrv.gpp) {
         if (curSrv.mode === 'tauri' || curSrv.online) {
           notify('未检测到本机 g++，请先安装 MSYS2 / MinGW-w64 后点击「重新检测本机 g++」！', 'warn');
@@ -1289,12 +1357,32 @@
     });
 
     bindCommonEvents(containerEl, curLab, 'lab', token, flushLabDraft);
-    bindOfflineGuideEvents(containerEl.querySelector('#lab-output-panel'), curLab, 'lab', containerEl, token, flushLabDraft);
+    bindLabOutputPanelEvents();
     bindLabHintsSlot();
     bindLabSolutionSlot();
 
     var btnRun = containerEl.querySelector('#btn-run-judge');
     if (btnRun) btnRun.addEventListener('click', runJudge);
+
+    var btnToggleLabOut = containerEl.querySelector('#btn-toggle-lab-output');
+    if (btnToggleLabOut) {
+      btnToggleLabOut.addEventListener('click', function () {
+        state.labOutputOpen = !state.labOutputOpen;
+        applyLabOutputOpenState();
+      });
+    }
+
+    var btnLabFocus = containerEl.querySelector('#btn-lab-focus');
+    if (btnLabFocus) {
+      btnLabFocus.addEventListener('click', function () {
+        state.labFocusCoding = !state.labFocusCoding;
+        var layoutEl = containerEl.querySelector('.lab-layout');
+        if (layoutEl) layoutEl.classList.toggle('focus-coding', state.labFocusCoding);
+        btnLabFocus.classList.toggle('btn-soft', state.labFocusCoding);
+        btnLabFocus.textContent = state.labFocusCoding ? '📐 显示关卡栏' : '⤢ 专注编码';
+        if (activeEditorController) activeEditorController.sync();
+      });
+    }
 
     var chkSave = containerEl.querySelector('#chk-save-disk');
     if (chkSave) chkSave.addEventListener('change', function () { state.saveToDisk = chkSave.checked; });
@@ -1508,7 +1596,7 @@
             hintsBlockHtml +
             '<div id="oj-sol-slot">' + buildOJSolutionHtml() + '</div>' +
           '</article>' +
-          '<div class="oj-ide-col">' +
+          '<div class="oj-ide-col' + (state.ojOutputOpen ? '' : ' is-panel-collapsed') + '" id="oj-ide-col">' +
             '<div class="card editor-card">' +
               '<div class="editor-toolbar">' +
                 '<div class="editor-toolbar-left">' +
@@ -1518,6 +1606,7 @@
                   '<button type="button" class="btn btn-sm btn-soft" id="btn-oj-quick-test"' + (state.running ? ' disabled' : '') + '>▶ 样例自测</button>' +
                 '</div>' +
                 '<div class="editor-toolbar-right">' +
+                  '<button type="button" class="btn btn-sm' + (state.ojOutputOpen ? ' btn-soft' : '') + '" id="btn-oj-toolbar-panel" title="展开或收起下方评测面板 (Alt+J)">' + (state.ojOutputOpen ? '▼ 收起评测框' : '▲ 评测/自测框') + '</button>' +
                   '<button type="button" class="btn btn-sm" id="btn-oj-reset" title="重置为空白 main() 起步模板">↺ 重置空白</button>' +
                   '<button type="button" class="btn btn-sm" id="btn-oj-dl">⬇ 下载 .cpp</button>' +
                 '</div>' +
@@ -1535,13 +1624,16 @@
                   '<button type="button" class="oj-panel-tab' + (state.ojPanelTab === 'judge' ? ' active' : '') + '" data-oj-tab="judge">🚀 提交评测（' + tcTotal + ' 组用例）</button>' +
                   '<button type="button" class="oj-panel-tab' + (state.ojPanelTab === 'custom' ? ' active' : '') + '" data-oj-tab="custom">🧪 自定义输入自测</button>' +
                 '</div>' +
-                '<span id="oj-verdict-slot">' +
-                  (state.lastOJResult && state.lastOJResult.verdict
-                    ? '<span class="verdict-pill verdict-' + escapeHtml(state.lastOJResult.verdict) + '">' + escapeHtml(state.lastOJResult.verdict) + ' ' + (state.lastOJResult.passed || 0) + '/' + (state.lastOJResult.total || tcTotal) + '</span>'
-                    : '') +
-                '</span>' +
+                '<div style="display:flex;align-items:center;gap:8px;">' +
+                  '<span id="oj-verdict-slot">' +
+                    (state.lastOJResult && state.lastOJResult.verdict
+                      ? '<span class="verdict-pill verdict-' + escapeHtml(state.lastOJResult.verdict) + '">' + escapeHtml(state.lastOJResult.verdict) + ' ' + (state.lastOJResult.passed || 0) + '/' + (state.lastOJResult.total || tcTotal) + '</span>'
+                      : '') +
+                  '</span>' +
+                  '<button type="button" class="btn btn-sm" id="btn-toggle-oj-panel" title="展开或收起评测与自测框 (Alt+J)">' + (state.ojOutputOpen ? '▼ 收起' : '▲ 展开') + '</button>' +
+                '</div>' +
               '</div>' +
-              '<div class="oj-panel-body" id="oj-panel-body">' + panelBodyHtml + '</div>' +
+              '<div class="oj-panel-body' + (state.ojOutputOpen ? '' : ' hidden') + '" id="oj-panel-body">' + panelBodyHtml + '</div>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -1579,6 +1671,21 @@
       bindOfflineGuideEvents(panelBody, curProb, 'oj', containerEl, token, flushOJDraft);
     }
 
+    function applyOJOutputOpenState() {
+      var ideCol = containerEl.querySelector('#oj-ide-col');
+      if (ideCol) ideCol.classList.toggle('is-panel-collapsed', !state.ojOutputOpen);
+      var panelBody = containerEl.querySelector('#oj-panel-body');
+      if (panelBody) panelBody.classList.toggle('hidden', !state.ojOutputOpen);
+      var btnToggle = containerEl.querySelector('#btn-toggle-oj-panel');
+      if (btnToggle) btnToggle.textContent = state.ojOutputOpen ? '▼ 收起' : '▲ 展开';
+      var btnTb = containerEl.querySelector('#btn-oj-toolbar-panel');
+      if (btnTb) {
+        btnTb.classList.toggle('btn-soft', !!state.ojOutputOpen);
+        btnTb.textContent = state.ojOutputOpen ? '▼ 收起评测框' : '▲ 评测/自测框';
+      }
+      if (activeEditorController) activeEditorController.sync();
+    }
+
     function updateOJPanelInPlace() {
       if (!isStillMounted(token, containerEl)) return;
       var curSrv = getServerStatus();
@@ -1608,6 +1715,7 @@
         panelBody.innerHTML = buildOJPanelBodyHtml(curProb, curSrv);
         bindOJPanelBodyEvents();
       }
+      applyOJOutputOpenState();
       refreshCompletionBadges(containerEl);
     }
 
@@ -1663,6 +1771,7 @@
       var code = getEditorValue(containerEl);
       localStorage.setItem(OJ_DRAFT_PREFIX + curProb.id, code);
       state.ojPanelTab = 'judge';
+      state.ojOutputOpen = true;
       if (!curSrv.online || !curSrv.gpp) {
         if (curSrv.mode === 'tauri' || curSrv.online) {
           notify('未检测到本机 g++，请先安装 MSYS2 / MinGW-w64 后重新检测！', 'warn');
@@ -1725,6 +1834,7 @@
       var stdinEl = containerEl.querySelector('#oj-stdin-input');
       if (stdinEl) state.ojCustomStdin = stdinEl.value;
       state.ojPanelTab = 'custom';
+      state.ojOutputOpen = true;
       if (!curSrv.online || !curSrv.gpp) {
         notify('当前未连接本地 g++ 引擎，无法在线自测运行，可下载 .cpp 本地编译！', 'warn');
         updateOJPanelInPlace();
@@ -1822,6 +1932,7 @@
         if (sp) {
           state.ojCustomStdin = sp.input || '';
           state.ojPanelTab = 'custom';
+          state.ojOutputOpen = true;
           updateOJPanelInPlace();
           notify('已填入样例输入到自测框，点击「▶ 自测运行」即可验证！', 'info');
         }
@@ -1834,9 +1945,24 @@
     var btnQuickTest = containerEl.querySelector('#btn-oj-quick-test');
     if (btnQuickTest) btnQuickTest.addEventListener('click', runCustomTest);
 
+    function toggleOJPanelOpen() {
+      state.ojOutputOpen = !state.ojOutputOpen;
+      applyOJOutputOpenState();
+    }
+    var btnToggleOJP = containerEl.querySelector('#btn-toggle-oj-panel');
+    if (btnToggleOJP) btnToggleOJP.addEventListener('click', toggleOJPanelOpen);
+    var btnTbOJP = containerEl.querySelector('#btn-oj-toolbar-panel');
+    if (btnTbOJP) btnTbOJP.addEventListener('click', toggleOJPanelOpen);
+
     containerEl.querySelectorAll('[data-oj-tab]').forEach(function (t) {
       t.addEventListener('click', function () {
         var nextTab = t.getAttribute('data-oj-tab');
+        if (!state.ojOutputOpen) {
+          state.ojOutputOpen = true;
+          state.ojPanelTab = nextTab;
+          updateOJPanelInPlace();
+          return;
+        }
         if (nextTab === state.ojPanelTab) return;
         state.ojPanelTab = nextTab;
         updateOJPanelInPlace();
@@ -1889,7 +2015,7 @@
 
     containerEl.innerHTML =
       topBarHtml +
-      '<div class="lab-layout">' +
+      '<div class="lab-layout' + (state.labFocusCoding ? ' focus-coding' : '') + '">' +
         '<aside class="card lab-list-card">' +
           '<div class="lab-list-head">' +
             '<input id="lab-filter-input" class="lab-filter-input" type="text" placeholder="🔍 搜索 30 个演示程序…" value="' + escapeHtml(state.filterText) + '" />' +
@@ -1907,12 +2033,15 @@
                 '</div>' +
                 '<p class="lab-desc">配套全书的可运行 C++11 完整演示程序，支持自由修改参数、填写可选标准输入并一键编译运行。</p>' +
               '</div>' +
-              (curDemo.chapterId && global.DS_CHAPTERS && global.DS_CHAPTERS[curDemo.chapterId]
-                ? '<button type="button" class="btn btn-sm btn-soft" id="btn-demo-to-chapter">📖 查看对应章节</button>'
-                : '') +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn btn-sm' + (state.labFocusCoding ? ' btn-soft' : '') + '" id="btn-demo-focus" title="折叠左侧列表，最大化代码视野">' + (state.labFocusCoding ? '📐 显示列表' : '⤢ 专注编码') + '</button>' +
+                (curDemo.chapterId && global.DS_CHAPTERS && global.DS_CHAPTERS[curDemo.chapterId]
+                  ? '<button type="button" class="btn btn-sm btn-soft" id="btn-demo-to-chapter">📖 查看对应章节</button>'
+                  : '') +
+              '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="lab-split">' +
+          '<div class="lab-split' + (state.demoOutputOpen ? '' : ' is-output-collapsed') + '" id="demo-split-box">' +
             '<div class="card editor-card">' +
               '<div class="editor-toolbar">' +
                 '<div class="editor-toolbar-left">' +
@@ -1921,6 +2050,7 @@
                   '</button>' +
                 '</div>' +
                 '<div class="editor-toolbar-right">' +
+                  '<button type="button" class="btn btn-sm' + (state.demoOutputOpen ? ' btn-soft' : '') + '" id="btn-toggle-demo-output" title="展开或收起右侧运行与输入面板 (Alt+J)">' + escapeHtml(buildDemoOutputToggleLabel(state.lastDemoResult, state.demoOutputOpen)) + '</button>' +
                   '<button type="button" class="btn btn-sm" id="btn-copy-demo">📋 复制源码</button>' +
                   '<button type="button" class="btn btn-sm" id="btn-reset-demo">↺ 恢复原版</button>' +
                   '<button type="button" class="btn btn-sm" id="btn-dl-demo">⬇ 下载 .cpp</button>' +
@@ -1933,7 +2063,11 @@
               }) +
               renderStatusBarHtml(statusLeft) +
             '</div>' +
-            '<div class="card output-card">' +
+            '<div class="card output-card" id="demo-output-panel">' +
+              '<div class="output-panel-head">' +
+                '<span class="output-panel-title">🖥️ 运行终端与标准输入</span>' +
+                '<button type="button" class="btn btn-sm" id="btn-collapse-demo-output" title="收起运行框，让代码编辑器铺满 (Alt+J)">⇥ 收起</button>' +
+              '</div>' +
               '<div id="demo-offline-slot"' + (showOffline ? '' : ' class="hidden"') + '>' +
                 (showOffline ? renderOfflineGuide(curDemo, 'demo', srv) : '') +
               '</div>' +
@@ -1950,6 +2084,17 @@
     var demoStdinEl = containerEl.querySelector('#demo-stdin-input');
     if (demoStdinEl) {
       demoStdinEl.addEventListener('input', function () { state.demoCustomStdin = demoStdinEl.value; });
+    }
+
+    function applyDemoOutputOpenState() {
+      var splitEl = containerEl.querySelector('#demo-split-box');
+      if (splitEl) splitEl.classList.toggle('is-output-collapsed', !state.demoOutputOpen);
+      var btnToggleOut = containerEl.querySelector('#btn-toggle-demo-output');
+      if (btnToggleOut) {
+        btnToggleOut.classList.toggle('btn-soft', !!state.demoOutputOpen);
+        btnToggleOut.textContent = buildDemoOutputToggleLabel(state.lastDemoResult, state.demoOutputOpen);
+      }
+      if (activeEditorController) activeEditorController.sync();
     }
 
     function flushDemoDraft() {
@@ -1976,6 +2121,7 @@
       if (resSlot) {
         resSlot.innerHTML = renderDemoResult(state.lastDemoResult, curDemo.title || curDemo.filename);
       }
+      applyDemoOutputOpenState();
     }
 
     function runDemo() {
@@ -1983,6 +2129,8 @@
       var code = getEditorValue(containerEl);
       localStorage.setItem(DEMO_DRAFT_PREFIX + curDemo.filename, code);
       if (demoStdinEl) state.demoCustomStdin = demoStdinEl.value;
+      state.demoOutputOpen = true;
+      applyDemoOutputOpenState();
       if (!curSrv.online || !curSrv.gpp) {
         if (curSrv.mode === 'tauri' || curSrv.online) {
           notify('未检测到本机 g++，请先安装 MSYS2 / MinGW-w64 后重新检测！', 'warn');
@@ -2031,6 +2179,32 @@
 
     var btnRun = containerEl.querySelector('#btn-run-demo');
     if (btnRun) btnRun.addEventListener('click', runDemo);
+
+    var btnToggleDemoOut = containerEl.querySelector('#btn-toggle-demo-output');
+    if (btnToggleDemoOut) {
+      btnToggleDemoOut.addEventListener('click', function () {
+        state.demoOutputOpen = !state.demoOutputOpen;
+        applyDemoOutputOpenState();
+      });
+    }
+    var btnCollapseDemoOut = containerEl.querySelector('#btn-collapse-demo-output');
+    if (btnCollapseDemoOut) {
+      btnCollapseDemoOut.addEventListener('click', function () {
+        state.demoOutputOpen = false;
+        applyDemoOutputOpenState();
+      });
+    }
+    var btnDemoFocus = containerEl.querySelector('#btn-demo-focus');
+    if (btnDemoFocus) {
+      btnDemoFocus.addEventListener('click', function () {
+        state.labFocusCoding = !state.labFocusCoding;
+        var layoutEl = containerEl.querySelector('.lab-layout');
+        if (layoutEl) layoutEl.classList.toggle('focus-coding', state.labFocusCoding);
+        btnDemoFocus.classList.toggle('btn-soft', state.labFocusCoding);
+        btnDemoFocus.textContent = state.labFocusCoding ? '📐 显示列表' : '⤢ 专注编码';
+        if (activeEditorController) activeEditorController.sync();
+      });
+    }
     var btnCopy = containerEl.querySelector('#btn-copy-demo');
     if (btnCopy) btnCopy.addEventListener('click', function () {
       copyText(getEditorValue(containerEl)).then(function () { notify('源码已复制', 'success'); });
@@ -2113,12 +2287,24 @@
       }
       var panelEl = containerEl.querySelector('#lab-output-panel');
       if (panelEl) {
-        panelEl.innerHTML =
-          ((!srv.online || !srv.gpp) ? renderOfflineGuide(curLab, 'lab', srv) : '') +
-          renderJudgeResult(state.lastJudgeResult, curLab);
+        panelEl.innerHTML = buildLabOutputInnerHtml(curLab, srv);
         bindOfflineGuideEvents(panelEl, curLab, 'lab', containerEl, token, function () {
           localStorage.setItem(DRAFT_PREFIX + curLab.id, getEditorValue(containerEl));
         });
+        var btnCol = panelEl.querySelector('#btn-collapse-lab-output');
+        if (btnCol) {
+          btnCol.addEventListener('click', function () {
+            state.labOutputOpen = false;
+            var splitEl = containerEl.querySelector('#lab-split-box');
+            if (splitEl) splitEl.classList.toggle('is-output-collapsed', true);
+            var btnToggleOut = containerEl.querySelector('#btn-toggle-lab-output');
+            if (btnToggleOut) {
+              btnToggleOut.classList.remove('btn-soft');
+              btnToggleOut.textContent = buildLabOutputToggleLabel(state.lastJudgeResult, false);
+            }
+            if (activeEditorController) activeEditorController.sync();
+          });
+        }
       }
     } else if (state.mode === 'oj') {
       var curProb = getCurrentItemForKind('oj');
@@ -2195,6 +2381,7 @@
     if (opts.labId) {
       state.labId = opts.labId;
       state.lastJudgeResult = null;
+      state.labOutputOpen = false;
       state.showHints = false;
       state.showSolution = false;
     }
@@ -2202,6 +2389,7 @@
       state.ojId = opts.ojId;
       state.lastOJResult = null;
       state.lastOJCustomResult = null;
+      state.ojOutputOpen = false;
       state.ojSolutionUnlocked = false;
       var matchedProb = (global.DS_OJ_PROBLEMS || []).find(function (p) { return p.id === opts.ojId; });
       state.ojCustomStdin = (matchedProb && matchedProb.samples && matchedProb.samples[0]) ? (matchedProb.samples[0].input || '') : '';
@@ -2209,7 +2397,21 @@
     if (opts.demoFilename) {
       state.demoFilename = opts.demoFilename;
       state.lastDemoResult = null;
+      state.demoOutputOpen = false;
     }
+
+    if (activeKeydownHandler) {
+      document.removeEventListener('keydown', activeKeydownHandler);
+    }
+    activeKeydownHandler = function (ev) {
+      if (!activeContainer || !activeContainer.isConnected) return;
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && (ev.key === 'j' || ev.key === 'J')) {
+        ev.preventDefault();
+        var btn = activeContainer.querySelector('#btn-toggle-lab-output, #btn-toggle-oj-panel, #btn-toggle-demo-output');
+        if (btn) btn.click();
+      }
+    };
+    document.addEventListener('keydown', activeKeydownHandler);
 
     render(containerEl, token);
     syncServerProgress().then(function () {

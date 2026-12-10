@@ -1605,6 +1605,12 @@ button {
   gap: 16px;
   align-items: start;
 }
+.lab-layout.focus-coding {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lab-layout.focus-coding .lab-list-card {
+  display: none;
+}
 
 .lab-list-card {
   position: sticky;
@@ -1708,9 +1714,15 @@ button {
 
 .lab-split {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.95fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);
   gap: 14px;
   align-items: start;
+}
+.lab-split.is-output-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lab-split.is-output-collapsed > .output-card {
+  display: none;
 }
 
 .editor-card {
@@ -1803,11 +1815,16 @@ button {
 }
 
 .vs-editor.code-editor-wrap {
-  height: 560px;
+  height: clamp(560px, calc(100vh - var(--header-h) - 235px), 860px);
 }
 
 .vs-editor.oj-editor-wrap {
-  height: 480px;
+  height: 460px;
+  transition: height 0.16s ease;
+}
+
+.oj-ide-col.is-panel-collapsed .vs-editor.oj-editor-wrap {
+  height: clamp(540px, calc(100vh - var(--header-h) - 195px), 860px);
 }
 
 .vs-editor.is-autoresize {
@@ -2002,13 +2019,32 @@ button {
 
 /* 右侧评测结果与终端面板 */
 .output-card {
-  padding: 16px;
+  padding: 14px 16px 16px;
   min-height: 560px;
-  max-height: 680px;
+  max-height: clamp(580px, calc(100vh - var(--header-h) - 180px), 860px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.output-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.output-panel-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-main);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .offline-banner {
@@ -2552,6 +2588,10 @@ button {
 
 .oj-panel-card {
   overflow: hidden;
+}
+
+.oj-ide-col.is-panel-collapsed .oj-panel-tabs {
+  border-bottom: none;
 }
 
 .oj-panel-tabs {
